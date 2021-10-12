@@ -695,6 +695,7 @@ struct kfd_dev *kgd2kfd_probe(struct kgd_dev *kgd,
 	struct pci_dev *pdev, unsigned int asic_type, bool vf)
 {
 	struct kfd_dev *kfd;
+	struct amdgpu_device *adev = (struct amdgpu_device *)kgd;
 	const struct kfd_device_info *device_info;
 	const struct kfd2kgd_calls *f2g;
 
@@ -718,6 +719,7 @@ struct kfd_dev *kgd2kfd_probe(struct kgd_dev *kgd,
 		return NULL;
 
 	kfd->kgd = kgd;
+	kfd->adev = adev;
 	kfd->device_info = device_info;
 	kfd->pdev = pdev;
 	kfd->init_complete = false;
