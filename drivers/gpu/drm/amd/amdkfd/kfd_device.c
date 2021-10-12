@@ -718,6 +718,7 @@ struct kfd_dev *kgd2kfd_probe(struct kgd_dev *kgd,
 		return NULL;
 
 	kfd->kgd = kgd;
+	kfd->adev = (struct amdgpu_device *)kgd;
 	kfd->device_info = device_info;
 	kfd->pdev = pdev;
 	kfd->init_complete = false;
