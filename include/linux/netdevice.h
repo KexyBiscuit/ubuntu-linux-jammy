@@ -313,6 +313,8 @@ enum netdev_state_t {
 	__LINK_STATE_TESTING,
 };
 
+typedef struct {} netdevice_tracker;
+
 
 struct gro_list {
 	struct list_head	list;
@@ -4238,6 +4240,34 @@ static inline void dev_hold(struct net_device *dev)
 #else
 		refcount_inc(&dev->dev_refcnt);
 #endif
+	}
+}
+
+static inline void netdev_tracker_alloc(struct net_device *dev,
+					netdevice_tracker *tracker, gfp_t gfp)
+{
+}
+
+static inline void netdev_tracker_free(struct net_device *dev,
+				       netdevice_tracker *tracker)
+{
+}
+
+static inline void netdev_hold(struct net_device *dev,
+			       netdevice_tracker *tracker, gfp_t gfp)
+{
+	if (dev) {
+		dev_hold(dev);
+		netdev_tracker_alloc(dev, tracker, gfp);
+	}
+}
+
+static inline void netdev_put(struct net_device *dev,
+			      netdevice_tracker *tracker)
+{
+	if (dev) {
+		netdev_tracker_free(dev, tracker);
+		dev_put(dev);
 	}
 }
 
