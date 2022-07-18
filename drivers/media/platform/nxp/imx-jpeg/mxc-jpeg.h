@@ -95,6 +95,7 @@ struct mxc_jpeg_ctx {
 	unsigned int			slot;
 	unsigned int			source_change;
 	bool				header_parsed;
+	struct delayed_work		task_timer;
 };
 
 struct mxc_jpeg_slot_data {
