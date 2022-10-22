@@ -268,7 +268,6 @@
 #define QM_QOS_MIN_CIR_B		100
 #define QM_QOS_MAX_CIR_U		6
 #define QM_QOS_MAX_CIR_S		11
-#define QM_QOS_VAL_MAX_LEN		32
 
 #define QM_AUTOSUSPEND_DELAY		3000
 
@@ -4215,7 +4214,7 @@ static ssize_t qm_algqos_write(struct file *filp, const char __user *buf,
 	char tbuf[QM_DBG_READ_LEN];
 	int tmp1, bus, device, function;
 	char tbuf_bdf[QM_DBG_READ_LEN] = {0};
-	char val_buf[QM_QOS_VAL_MAX_LEN] = {0};
+	char val_buf[QM_DBG_READ_LEN] = {0};
 	unsigned int fun_index;
 	unsigned long val = 0;
 	int len, ret;
