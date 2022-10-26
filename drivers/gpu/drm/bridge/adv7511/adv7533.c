@@ -146,15 +146,14 @@ int adv7533_attach_dsi(struct adv7511 *adv)
 						 };
 
 	host = of_find_mipi_dsi_host_by_node(adv->host_node);
-	if (!host) {
-		dev_err(dev, "failed to find dsi host\n");
-		return -EPROBE_DEFER;
-	}
+	if (!host)
+		return dev_err_probe(dev, -EPROBE_DEFER,
+				     "failed to find dsi host\n");
 
 	dsi = mipi_dsi_device_register_full(host, &info);
 	if (IS_ERR(dsi)) {
-		dev_err(dev, "failed to create dsi device\n");
 		ret = PTR_ERR(dsi);
+		dev_err_probe(dev, ret, "failed to create dsi device\n");
 		goto err_dsi_device;
 	}
 
@@ -167,7 +166,7 @@ int adv7533_attach_dsi(struct adv7511 *adv)
 
 	ret = mipi_dsi_attach(dsi);
 	if (ret < 0) {
-		dev_err(dev, "failed to attach dsi to host\n");
+		dev_err_probe(dev, ret, "failed to attach dsi to host\n");
 		goto err_dsi_attach;
 	}
 
