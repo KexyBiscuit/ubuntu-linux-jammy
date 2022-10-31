@@ -51,6 +51,8 @@ enum btrfs_block_group_flags {
 	BLOCK_GROUP_FLAG_RELOCATING_REPAIR,
 	BLOCK_GROUP_FLAG_CHUNK_ITEM_INSERTED,
 	BLOCK_GROUP_FLAG_ZONED_DATA_RELOC,
+	/* Does the block group need to be added to the free space tree? */
+	BLOCK_GROUP_FLAG_NEEDS_FREE_SPACE,
 };
 
 struct btrfs_caching_control {
@@ -183,12 +185,6 @@ struct btrfs_block_group {
 
 	/* Lock for free space tree operations. */
 	struct mutex free_space_lock;
-
-	/*
-	 * Does the block group need to be added to the free space tree?
-	 * Protected by free_space_lock.
-	 */
-	int needs_free_space;
 
 	/* Flag indicating this block group is placed on a sequential zone */
 	bool seq_zone;
