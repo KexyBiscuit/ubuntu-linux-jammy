@@ -582,7 +582,7 @@ int z_erofs_map_blocks_iter(struct inode *inode,
 		.map = map,
 	};
 	int err = 0;
-	unsigned int lclusterbits, endoff;
+	unsigned int lclusterbits, endoff, headtype;
 	unsigned long initial_lcn;
 	unsigned long long ofs, end;
 
@@ -651,10 +651,18 @@ int z_erofs_map_blocks_iter(struct inode *inode,
 	map->m_llen = end - map->m_la;
 	map->m_pa = blknr_to_addr(m.pblk);
 	map->m_flags |= EROFS_MAP_MAPPED;
+	headtype = m.type;
 
 	err = z_erofs_get_extent_compressedlen(&m, initial_lcn);
 	if (err)
 		goto unmap_out;
+
+	if (headtype == Z_EROFS_VLE_CLUSTER_TYPE_PLAIN &&
+	    map->m_llen > map->m_plen) {
+		DBG_BUGON(1);
+		err = -EFSCORRUPTED;
+		goto unmap_out;
+	}
 
 	if (flags & EROFS_GET_BLOCKS_FIEMAP) {
 		err = z_erofs_get_extent_decompressedlen(&m);
