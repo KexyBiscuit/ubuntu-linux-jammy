@@ -656,6 +656,13 @@ int z_erofs_map_blocks_iter(struct inode *inode,
 	if (err)
 		goto unmap_out;
 
+	if (m.type == Z_EROFS_VLE_CLUSTER_TYPE_PLAIN &&
+	    map->m_llen > map->m_plen) {
+		DBG_BUGON(1);
+		err = -EFSCORRUPTED;
+		goto unmap_out;
+	}
+
 	if (flags & EROFS_GET_BLOCKS_FIEMAP) {
 		err = z_erofs_get_extent_decompressedlen(&m);
 		if (!err)
