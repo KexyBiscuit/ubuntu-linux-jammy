@@ -135,14 +135,11 @@ static int smc_chan_free(int id, void *p, void *data)
 	 * smc_chan_free call might have already freed the structure.
 	 */
 	if (!scmi_info) {
-		scmi_free_channel(cinfo, data, id);
 		return 0;
 	}
 
 	cinfo->transport_info = NULL;
 	scmi_info->cinfo = NULL;
-
-	scmi_free_channel(cinfo, data, id);
 
 	return 0;
 }

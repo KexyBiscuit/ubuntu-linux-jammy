@@ -296,8 +296,6 @@ static int virtio_chan_free(int id, void *p, void *data)
 	vioch->ready = false;
 	spin_unlock_irqrestore(&vioch->ready_lock, flags);
 
-	scmi_free_channel(cinfo, data, id);
-
 	spin_lock_irqsave(&vioch->lock, flags);
 	vioch->cinfo = NULL;
 	spin_unlock_irqrestore(&vioch->lock, flags);
