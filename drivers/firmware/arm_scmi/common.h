@@ -327,9 +327,6 @@ void __exit scmi_##name##_unregister(void)			\
 	scmi_protocol_unregister(__this_proto);			\
 }
 
-const struct scmi_protocol *scmi_protocol_get(int protocol_id);
-void scmi_protocol_put(int protocol_id);
-
 int scmi_protocol_acquire(const struct scmi_handle *handle, u8 protocol_id);
 void scmi_protocol_release(const struct scmi_handle *handle, u8 protocol_id);
 
