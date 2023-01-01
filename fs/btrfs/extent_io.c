@@ -2342,7 +2342,20 @@ int repair_io_failure(struct btrfs_fs_info *fs_info, u64 ino, u64 start,
 			bio_put(bio);
 			return -EIO;
 		}
-		BUG_ON(mirror_num != bioc->mirror_num);
+		/*
+		 * This happens when dev-replace is also running, and the
+		 * mirror_num indicates the dev-replace target.
+		 *
+		 * In this case, we don't need to do anything, as the read
+		 * error just means the replace progress hasn't reached our
+		 * read range, and later replace routine would handle it well.
+		 */
+		if (mirror_num != bioc->mirror_num) {
+			btrfs_put_bioc(bioc);
+			btrfs_bio_counter_dec(fs_info);
+			bio_put(bio);
+			return 0;
+		}
 	}
 
 	sector = bioc->stripes[bioc->mirror_num - 1].physical >> 9;
