@@ -862,7 +862,7 @@ static void __guc_reset_context(struct intel_context *ce, bool stalled)
 	if (unlikely(skip))
 		goto out_put;
 
-	rq = intel_context_find_active_request(ce);
+	rq = intel_context_get_active_request(ce);
 	if (!rq) {
 		head = ce->ring->tail;
 		stalled = false;
@@ -875,6 +875,7 @@ static void __guc_reset_context(struct intel_context *ce, bool stalled)
 	GEM_BUG_ON(i915_active_is_idle(&ce->active));
 	head = intel_ring_wrap(ce->ring, rq->head);
 	__i915_request_reset(rq, stalled);
+	i915_request_put(rq);
 
 out_replay:
 	guc_reset_state(ce, head, stalled);
