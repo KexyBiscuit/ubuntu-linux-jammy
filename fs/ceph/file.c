@@ -1565,6 +1565,10 @@ again:
 	dout("aio_read %p %llx.%llx %llu~%u trying to get caps on %p\n",
 	     inode, ceph_vinop(inode), iocb->ki_pos, (unsigned)len, inode);
 
+	if (READ_ONCE(ceph_inode_to_fs_client(inode)->mount_state) >=
+	    CEPH_MOUNT_SHUTDOWN)
+		return -ESTALE;
+
 	if (direct_lock)
 		ceph_start_io_direct(inode);
 	else
@@ -1716,6 +1720,9 @@ static ssize_t ceph_write_iter(struct kiocb *iocb, struct iov_iter *from)
 	u64 pool_flags;
 	loff_t pos;
 	loff_t limit = max(i_size_read(inode), fsc->max_file_size);
+
+	if (READ_ONCE(fsc->mount_state) >= CEPH_MOUNT_SHUTDOWN)
+		return -ESTALE;
 
 	if (ceph_snap(inode) != CEPH_NOSNAP)
 		return -EROFS;
@@ -1998,6 +2005,9 @@ static int ceph_zero_partial_object(struct inode *inode,
 	int ret = 0;
 	loff_t zero = 0;
 	int op;
+
+	if (READ_ONCE(fsc->mount_state) >= CEPH_MOUNT_SHUTDOWN)
+		return -EIO;
 
 	if (!length) {
 		op = offset ? CEPH_OSD_OP_DELETE : CEPH_OSD_OP_TRUNCATE;
