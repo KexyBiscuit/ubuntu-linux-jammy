@@ -561,7 +561,7 @@ static int msm_drm_init(struct device *dev, const struct drm_driver *drv)
 
 	ret = msm_init_vram(ddev);
 	if (ret)
-		goto err_destroy_mdss;
+		goto err_cleanup_mode_config;
 
 	/* Bind all our sub-components: */
 	ret = component_bind_all(dev, ddev);
@@ -674,7 +674,9 @@ err_msm_uninit:
 	return ret;
 err_deinit_vram:
 	msm_deinit_vram(ddev);
-err_destroy_mdss:
+err_cleanup_mode_config:
+	drm_mode_config_cleanup(ddev);
+	destroy_workqueue(priv->wq);
 	if (mdss && mdss->funcs)
 		mdss->funcs->destroy(ddev);
 err_free_priv:
