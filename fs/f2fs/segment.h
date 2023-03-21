@@ -600,8 +600,13 @@ static inline bool has_curseg_enough_space(struct f2fs_sb_info *sbi,
 	return true;
 }
 
-static inline bool has_not_enough_free_secs(struct f2fs_sb_info *sbi,
-					int freed, int needed)
+/*
+ * calculate needed sections for dirty node/dentry and call
+ * has_curseg_enough_space, while preserving dirty data accounting in LFS mode
+ * when checkpoint is disabled.
+ */
+static inline void __get_secs_required(struct f2fs_sb_info *sbi,
+		unsigned int *lower_p, unsigned int *upper_p, bool *curseg_p)
 {
 	unsigned int total_node_blocks = get_pages(sbi, F2FS_DIRTY_NODES) +
 					get_pages(sbi, F2FS_DIRTY_DENTS) +
@@ -614,10 +619,6 @@ static inline bool has_not_enough_free_secs(struct f2fs_sb_info *sbi,
 	unsigned int node_blocks = total_node_blocks % CAP_BLKS_PER_SEC(sbi);
 	unsigned int dent_blocks = total_dent_blocks % CAP_BLKS_PER_SEC(sbi);
 	unsigned int data_blocks = 0;
-	unsigned int free, need_lower, need_upper;
-
-	if (unlikely(is_sbi_flag_set(sbi, SBI_POR_DOING)))
-		return false;
 
 	/*
 	 * account dirty data as well in lfs mode when checkpoint is disabled,
@@ -630,18 +631,37 @@ static inline bool has_not_enough_free_secs(struct f2fs_sb_info *sbi,
 		data_blocks = total_data_blocks % CAP_BLKS_PER_SEC(sbi);
 	}
 
-	free = free_sections(sbi) + freed;
-	need_lower = node_secs + dent_secs + data_secs +
-			reserved_sections(sbi) + needed;
-	need_upper = need_lower + (node_blocks ? 1 : 0) + (dent_blocks ? 1 : 0) +
+	if (lower_p)
+		*lower_p = node_secs + dent_secs + data_secs;
+	if (upper_p)
+		*upper_p = node_secs + dent_secs + data_secs +
+			(node_blocks ? 1 : 0) + (dent_blocks ? 1 : 0) +
 			(data_blocks ? 1 : 0);
+	if (curseg_p)
+		*curseg_p = has_curseg_enough_space(sbi, node_blocks,
+				data_blocks, dent_blocks);
+}
 
-	if (free > need_upper)
+static inline bool has_not_enough_free_secs(struct f2fs_sb_info *sbi,
+					int freed, int needed)
+{
+	unsigned int free_secs, lower_secs, upper_secs;
+	bool curseg_space;
+
+	if (unlikely(is_sbi_flag_set(sbi, SBI_POR_DOING)))
 		return false;
-	else if (free <= need_lower)
+
+	__get_secs_required(sbi, &lower_secs, &upper_secs, &curseg_space);
+
+	free_secs = free_sections(sbi) + freed;
+	lower_secs += reserved_sections(sbi) + needed;
+	upper_secs += reserved_sections(sbi) + needed;
+
+	if (free_secs > upper_secs)
+		return false;
+	else if (free_secs <= lower_secs)
 		return true;
-	return !has_curseg_enough_space(sbi, node_blocks, data_blocks,
-					dent_blocks);
+	return !curseg_space;
 }
 
 static inline bool f2fs_is_checkpoint_ready(struct f2fs_sb_info *sbi)
