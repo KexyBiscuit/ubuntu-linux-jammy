@@ -626,6 +626,13 @@ struct block_device *blkcg_conf_open_bdev(char **inputp)
 		return ERR_PTR(-ENODEV);
 	}
 
+	mutex_lock(&bdev->bd_queue->rq_qos_mutex);
+	if (!disk_live(bdev->bd_disk)) {
+		mutex_unlock(&bdev->bd_queue->rq_qos_mutex);
+		blkdev_put_no_open(bdev);
+		return ERR_PTR(-ENODEV);
+	}
+
 	*inputp = input;
 	return bdev;
 }
@@ -748,6 +755,7 @@ fail_unlock:
 fail_exit_queue:
 	blk_queue_exit(q);
 fail:
+	mutex_unlock(&q->rq_qos_mutex);
 	blkdev_put_no_open(bdev);
 	/*
 	 * If queue was bypassing, we should retry.  Do so after a
@@ -772,9 +780,11 @@ EXPORT_SYMBOL_GPL(blkg_conf_prep);
  */
 void blkg_conf_finish(struct blkg_conf_ctx *ctx)
 	__releases(&ctx->bdev->bd_disk->queue->queue_lock) __releases(rcu)
+	__releases(&ctx->bdev->bd_disk->queue->rq_qos_mutex)
 {
 	spin_unlock_irq(&ctx->bdev->bd_disk->queue->queue_lock);
 	rcu_read_unlock();
+	mutex_unlock(&ctx->bdev->bd_disk->queue->rq_qos_mutex);
 	blkdev_put_no_open(ctx->bdev);
 }
 EXPORT_SYMBOL_GPL(blkg_conf_finish);
@@ -1218,7 +1228,9 @@ int blkcg_init_queue(struct request_queue *q)
 	if (preloaded)
 		radix_tree_preload_end();
 
+	mutex_lock(&q->rq_qos_mutex);
 	ret = blk_ioprio_init(q);
+	mutex_unlock(&q->rq_qos_mutex);
 	if (ret)
 		goto err_destroy_all;
 
@@ -1226,7 +1238,9 @@ int blkcg_init_queue(struct request_queue *q)
 	if (ret)
 		goto err_destroy_all;
 
+	mutex_lock(&q->rq_qos_mutex);
 	ret = blk_iolatency_init(q);
+	mutex_unlock(&q->rq_qos_mutex);
 	if (ret) {
 		blk_throtl_exit(q);
 		goto err_destroy_all;
