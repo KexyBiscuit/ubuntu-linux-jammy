@@ -357,6 +357,7 @@ static void amdgpu_cs_get_threshold_for_moves(struct amdgpu_device *adev,
 
 		if (used_vis_vram < total_vis_vram) {
 			u64 free_vis_vram = total_vis_vram - used_vis_vram;
+
 			adev->mm_stats.accum_us_vis = min(adev->mm_stats.accum_us_vis +
 							  increment_us, us_upper_bound);
 
@@ -669,7 +670,7 @@ static int amdgpu_cs_sync_rings(struct amdgpu_cs_parser *p)
 static void amdgpu_cs_parser_fini(struct amdgpu_cs_parser *parser, int error,
 				  bool backoff)
 {
-	unsigned i;
+	unsigned int i;
 
 	if (error && backoff) {
 		struct amdgpu_bo_list_entry *e;
@@ -756,9 +757,8 @@ static int amdgpu_cs_vm_handling(struct amdgpu_cs_parser *p)
 
 			/* the IB should be reserved at this point */
 			r = amdgpu_bo_kmap(aobj, (void **)&kptr);
-			if (r) {
+			if (r)
 				return r;
-			}
 
 			offset = m->start * AMDGPU_GPU_PAGE_SIZE;
 			kptr += va_start - offset;
@@ -943,7 +943,7 @@ static int amdgpu_cs_process_fence_dep(struct amdgpu_cs_parser *p,
 				       struct amdgpu_cs_chunk *chunk)
 {
 	struct amdgpu_fpriv *fpriv = p->filp->driver_priv;
-	unsigned num_deps;
+	unsigned int num_deps;
 	int i, r;
 	struct drm_amdgpu_cs_chunk_dep *deps;
 
@@ -1017,7 +1017,7 @@ static int amdgpu_cs_process_syncobj_in_dep(struct amdgpu_cs_parser *p,
 					    struct amdgpu_cs_chunk *chunk)
 {
 	struct drm_amdgpu_cs_chunk_sem *deps;
-	unsigned num_deps;
+	unsigned int num_deps;
 	int i, r;
 
 	deps = (struct drm_amdgpu_cs_chunk_sem *)chunk->kdata;
@@ -1038,7 +1038,7 @@ static int amdgpu_cs_process_syncobj_timeline_in_dep(struct amdgpu_cs_parser *p,
 						     struct amdgpu_cs_chunk *chunk)
 {
 	struct drm_amdgpu_cs_chunk_syncobj *syncobj_deps;
-	unsigned num_deps;
+	unsigned int num_deps;
 	int i, r;
 
 	syncobj_deps = (struct drm_amdgpu_cs_chunk_syncobj *)chunk->kdata;
@@ -1060,7 +1060,7 @@ static int amdgpu_cs_process_syncobj_out_dep(struct amdgpu_cs_parser *p,
 					     struct amdgpu_cs_chunk *chunk)
 {
 	struct drm_amdgpu_cs_chunk_sem *deps;
-	unsigned num_deps;
+	unsigned int num_deps;
 	int i;
 
 	deps = (struct drm_amdgpu_cs_chunk_sem *)chunk->kdata;
@@ -1096,7 +1096,7 @@ static int amdgpu_cs_process_syncobj_timeline_out_dep(struct amdgpu_cs_parser *p
 						      struct amdgpu_cs_chunk *chunk)
 {
 	struct drm_amdgpu_cs_chunk_syncobj *syncobj_deps;
-	unsigned num_deps;
+	unsigned int num_deps;
 	int i;
 
 	syncobj_deps = (struct drm_amdgpu_cs_chunk_syncobj *)chunk->kdata;
