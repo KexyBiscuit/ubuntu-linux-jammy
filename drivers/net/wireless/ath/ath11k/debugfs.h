@@ -111,6 +111,7 @@ void ath11k_debugfs_pdev_destroy(struct ath11k_base *ab);
 int ath11k_debugfs_register(struct ath11k *ar);
 void ath11k_debugfs_unregister(struct ath11k *ar);
 void ath11k_debugfs_fw_stats_process(struct ath11k_base *ab, struct sk_buff *skb);
+void ath11k_debugfs_fw_stats_free(struct ath11k *ar);
 
 void ath11k_debugfs_fw_stats_init(struct ath11k *ar);
 
@@ -175,6 +176,10 @@ static inline void ath11k_debugfs_unregister(struct ath11k *ar)
 
 static inline void ath11k_debugfs_fw_stats_process(struct ath11k_base *ab,
 						   struct sk_buff *skb)
+{
+}
+
+static inline void ath11k_debugfs_fw_stats_free(struct ath11k *ar)
 {
 }
 
