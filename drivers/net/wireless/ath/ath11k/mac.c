@@ -6762,6 +6762,11 @@ int ath11k_mac_allocate(struct ath11k_base *ab)
 		spin_lock_init(&ar->data_lock);
 		INIT_LIST_HEAD(&ar->arvifs);
 		INIT_LIST_HEAD(&ar->ppdu_stats_info);
+#ifdef CONFIG_ATH11K_DEBUGFS
+		INIT_LIST_HEAD(&ar->debug.fw_stats.pdevs);
+		INIT_LIST_HEAD(&ar->debug.fw_stats.vdevs);
+		INIT_LIST_HEAD(&ar->debug.fw_stats.bcn);
+#endif
 		mutex_init(&ar->conf_mutex);
 		init_completion(&ar->vdev_setup_done);
 		init_completion(&ar->vdev_delete_done);
@@ -6801,6 +6806,7 @@ void ath11k_mac_destroy(struct ath11k_base *ab)
 		if (!ar)
 			continue;
 
+		ath11k_debugfs_fw_stats_free(ar);
 		ieee80211_free_hw(ar->hw);
 		pdev->ar = NULL;
 	}

@@ -80,6 +80,13 @@ static void ath11k_fw_stats_bcn_free(struct list_head *head)
 	}
 }
 
+void ath11k_debugfs_fw_stats_free(struct ath11k *ar)
+{
+	ath11k_fw_stats_pdevs_free(&ar->debug.fw_stats.pdevs);
+	ath11k_fw_stats_vdevs_free(&ar->debug.fw_stats.vdevs);
+	ath11k_fw_stats_bcn_free(&ar->debug.fw_stats.bcn);
+}
+
 static void ath11k_debugfs_fw_stats_reset(struct ath11k *ar)
 {
 	spin_lock_bh(&ar->data_lock);
@@ -174,6 +181,9 @@ complete:
 	complete(&ar->debug.fw_stats_complete);
 	rcu_read_unlock();
 	spin_unlock_bh(&ar->data_lock);
+
+	/* The local lists were spliced and reinitialised above. */
+	return;
 
 free:
 	ath11k_fw_stats_pdevs_free(&stats.pdevs);
@@ -917,10 +927,6 @@ void ath11k_debugfs_fw_stats_init(struct ath11k *ar)
 			    &fops_vdev_stats);
 	debugfs_create_file("beacon_stats", 0600, fwstats_dir, ar,
 			    &fops_bcn_stats);
-
-	INIT_LIST_HEAD(&ar->debug.fw_stats.pdevs);
-	INIT_LIST_HEAD(&ar->debug.fw_stats.vdevs);
-	INIT_LIST_HEAD(&ar->debug.fw_stats.bcn);
 
 	init_completion(&ar->debug.fw_stats_complete);
 }
