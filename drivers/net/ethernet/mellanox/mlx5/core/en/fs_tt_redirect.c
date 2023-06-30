@@ -588,7 +588,7 @@ int mlx5e_fs_tt_redirect_any_create(struct mlx5e_priv *priv)
 
 	err = fs_any_create_table(priv);
 	if (err)
-		return err;
+		goto err_free_any;
 
 	err = fs_any_enable(priv);
 	if (err)
@@ -601,6 +601,7 @@ int mlx5e_fs_tt_redirect_any_create(struct mlx5e_priv *priv)
 err_destroy_table:
 	fs_any_destroy_table(priv->fs.any);
 
+err_free_any:
 	kfree(priv->fs.any);
 	priv->fs.any = NULL;
 	return err;
