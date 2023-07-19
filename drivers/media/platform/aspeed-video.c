@@ -862,7 +862,7 @@ static void aspeed_video_get_resolution(struct aspeed_video *video)
 static void aspeed_video_set_resolution(struct aspeed_video *video)
 {
 	struct v4l2_bt_timings *act = &video->active_timings;
-	unsigned int size = act->width * act->height;
+	unsigned int size = act->width * ALIGN(act->height, 8);
 
 	/* Set capture/compression frame sizes */
 	aspeed_video_calc_compressed_size(video, size);
@@ -878,7 +878,7 @@ static void aspeed_video_set_resolution(struct aspeed_video *video)
 		 */
 		aspeed_video_write(video, VE_CAP_WINDOW,
 				   1728 << 16 | act->height);
-		size += (1728 - 1680) * video->active_timings.height;
+		size += (1728 - 1680) * ALIGN(act->height, 8);
 	} else {
 		aspeed_video_write(video, VE_CAP_WINDOW,
 				   act->width << 16 | act->height);
