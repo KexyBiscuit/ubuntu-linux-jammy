@@ -299,7 +299,10 @@ int cfg80211_mlme_auth(struct cfg80211_registered_device *rdev,
 	if (!req.bss)
 		return -ENOENT;
 
-	err = rdev_auth(rdev, dev, &req);
+	if (ether_addr_equal(req.bss->bssid, dev->dev_addr))
+		err = -EINVAL;
+	else
+		err = rdev_auth(rdev, dev, &req);
 
 	cfg80211_put_bss(&rdev->wiphy, req.bss);
 	return err;
@@ -367,7 +370,10 @@ int cfg80211_mlme_assoc(struct cfg80211_registered_device *rdev,
 	if (!req->bss)
 		return -ENOENT;
 
-	err = rdev_assoc(rdev, dev, req);
+	if (ether_addr_equal(req->bss->bssid, dev->dev_addr))
+		err = -EINVAL;
+	else
+		err = rdev_assoc(rdev, dev, req);
 	if (!err)
 		cfg80211_hold_bss(bss_from_pub(req->bss));
 	else
