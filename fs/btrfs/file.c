@@ -569,7 +569,7 @@ void btrfs_drop_extent_cache(struct btrfs_inode *inode, u64 start, u64 end,
 			}
 			start = em->start + em->len;
 			if (testend)
-				len = start + len - (em->start + em->len);
+				len = end - start + 1;
 			free_extent_map(em);
 			write_unlock(&em_tree->lock);
 			continue;
