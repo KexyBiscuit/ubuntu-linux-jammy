@@ -402,14 +402,18 @@ static void netfs_rreq_unlock(struct netfs_read_request *rreq)
 		unsigned int pgpos = (page->index - start_page) * PAGE_SIZE;
 		unsigned int pgend = pgpos + thp_size(page);
 		bool pg_failed = false;
+		bool page_started = false;
 
 		for (;;) {
 			if (!subreq) {
 				pg_failed = true;
 				break;
 			}
-			if (test_bit(NETFS_SREQ_WRITE_TO_CACHE, &subreq->flags))
+			if (!page_started &&
+			    test_bit(NETFS_SREQ_WRITE_TO_CACHE, &subreq->flags)) {
 				set_page_fscache(page);
+				page_started = true;
+			}
 			pg_failed |= subreq_failed;
 			if (pgend < iopos + subreq->len)
 				break;
