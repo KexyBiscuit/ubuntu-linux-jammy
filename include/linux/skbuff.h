@@ -339,6 +339,7 @@ enum skb_drop_reason {
 						  */
 	SKB_DROP_REASON_TC_EGRESS,	/* dropped in TC egress HOOK */
 	SKB_DROP_REASON_TC_INGRESS,	/* dropped in TC ingress HOOK */
+	SKB_DROP_REASON_TC_CHAIN_NOTFOUND, /* tc chain lookup failed */
 	SKB_DROP_REASON_MAX,
 };
 
