@@ -838,7 +838,7 @@ int pci_wait_for_pending(struct pci_dev *dev, int pos, u16 mask)
 	}
 
 	if (dev->bus->self)
-		pcie_aspm_pm_state_change(dev->bus->self);
+		pcie_aspm_pm_state_change(dev->bus->self, false);
 
 	return 0;
 }
@@ -1059,7 +1059,8 @@ static inline bool platform_pci_bridge_d3(struct pci_dev *dev)
  * 0 if device already is in the requested state.
  * 0 if device's power state has been successfully changed.
  */
-static int pci_raw_set_power_state(struct pci_dev *dev, pci_power_t state)
+static int pci_raw_set_power_state(struct pci_dev *dev, pci_power_t state,
+				   bool locked)
 {
 	u16 pmcsr;
 	bool need_restore = false;
@@ -1161,7 +1162,7 @@ static int pci_raw_set_power_state(struct pci_dev *dev, pci_power_t state)
 		pci_restore_bars(dev);
 
 	if (dev->bus->self)
-		pcie_aspm_pm_state_change(dev->bus->self);
+		pcie_aspm_pm_state_change(dev->bus->self, locked);
 
 	return 0;
 }
@@ -1292,7 +1293,7 @@ static int pci_dev_wait(struct pci_dev *dev, char *reset_type, int timeout)
  * pci_power_up - Put the given device into D0
  * @dev: PCI device to power up
  */
-int pci_power_up(struct pci_dev *dev)
+static int __pci_power_up(struct pci_dev *dev, bool locked)
 {
 	pci_platform_power_transition(dev, PCI_D0);
 
@@ -1307,10 +1308,19 @@ int pci_power_up(struct pci_dev *dev)
 		 * may be powered on into D0uninitialized state, resume them to
 		 * give them a chance to suspend again
 		 */
-		pci_resume_bus(dev->subordinate);
+		if (!locked)
+			pci_resume_bus(dev->subordinate);
+		else if (dev->subordinate)
+			pci_walk_bus_locked(dev->subordinate, pci_resume_one,
+					    NULL);
 	}
 
-	return pci_raw_set_power_state(dev, PCI_D0);
+	return pci_raw_set_power_state(dev, PCI_D0, locked);
+}
+
+int pci_power_up(struct pci_dev *dev)
+{
+	return __pci_power_up(dev, false);
 }
 
 /**
@@ -1337,6 +1347,18 @@ void pci_bus_set_current_state(struct pci_bus *bus, pci_power_t state)
 		pci_walk_bus(bus, __pci_dev_set_current_state, &state);
 }
 
+static void __pci_bus_set_current_state(struct pci_bus *bus,
+					pci_power_t state, bool locked)
+{
+	if (!bus)
+		return;
+
+	if (locked)
+		pci_walk_bus_locked(bus, __pci_dev_set_current_state, &state);
+	else
+		pci_walk_bus(bus, __pci_dev_set_current_state, &state);
+}
+
 /**
  * pci_set_power_state - Set the power state of a PCI device
  * @dev: PCI device to handle.
@@ -1354,7 +1376,8 @@ void pci_bus_set_current_state(struct pci_bus *bus, pci_power_t state)
  * 0 if the transition is to D3 but D3 is not supported.
  * 0 if device's power state has been successfully changed.
  */
-int pci_set_power_state(struct pci_dev *dev, pci_power_t state)
+static int __pci_set_power_state(struct pci_dev *dev, pci_power_t state,
+				 bool locked)
 {
 	int error;
 
@@ -1378,7 +1401,7 @@ int pci_set_power_state(struct pci_dev *dev, pci_power_t state)
 		return 0;
 
 	if (state == PCI_D0)
-		return pci_power_up(dev);
+		return __pci_power_up(dev, locked);
 
 	/*
 	 * This device is quirked not to be put into D3, so don't put it in
@@ -1392,18 +1415,32 @@ int pci_set_power_state(struct pci_dev *dev, pci_power_t state)
 	 * way, then put device into D3cold with platform ops
 	 */
 	error = pci_raw_set_power_state(dev, state > PCI_D3hot ?
-					PCI_D3hot : state);
+					PCI_D3hot : state, locked);
 
 	if (pci_platform_power_transition(dev, state))
 		return error;
 
 	/* Powering off a bridge may power off the whole hierarchy */
 	if (state == PCI_D3cold)
-		pci_bus_set_current_state(dev->subordinate, PCI_D3cold);
+		__pci_bus_set_current_state(dev->subordinate, PCI_D3cold,
+					    locked);
 
 	return 0;
 }
+
+int pci_set_power_state(struct pci_dev *dev, pci_power_t state)
+{
+	return __pci_set_power_state(dev, state, false);
+}
 EXPORT_SYMBOL(pci_set_power_state);
+
+int pci_set_power_state_locked(struct pci_dev *dev, pci_power_t state)
+{
+	lockdep_assert_held(&pci_bus_sem);
+
+	return __pci_set_power_state(dev, state, true);
+}
+EXPORT_SYMBOL(pci_set_power_state_locked);
 
 /**
  * pci_choose_state - Choose the power state of a PCI device
