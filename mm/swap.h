@@ -32,6 +32,7 @@ void __delete_from_swap_cache(struct page *page,
 void delete_from_swap_cache(struct page *page);
 void clear_shadow_from_swap_cache(int type, unsigned long begin,
 				  unsigned long end);
+void swapcache_clear(struct swap_info_struct *si, swp_entry_t entry);
 void free_swap_cache(struct page *page);
 struct page *lookup_swap_cache(swp_entry_t entry,
 			       struct vm_area_struct *vma,
@@ -127,6 +128,10 @@ static inline void delete_from_swap_cache(struct page *page)
 
 static inline void clear_shadow_from_swap_cache(int type, unsigned long begin,
 				unsigned long end)
+{
+}
+
+static inline void swapcache_clear(struct swap_info_struct *si, swp_entry_t entry)
 {
 }
 
