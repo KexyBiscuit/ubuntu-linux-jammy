@@ -690,8 +690,10 @@ int mctp_local_output(struct sock *sk, struct mctp_route *rt,
 	int rc;
 	u8 tag;
 
-	if (WARN_ON(!rt->dev))
-		return -EINVAL;
+	if (WARN_ON(!rt->dev)) {
+		rc = -EINVAL;
+		goto out_free;
+	}
 
 	spin_lock_irqsave(&rt->dev->addrs_lock, flags);
 	if (rt->dev->num_addrs == 0) {
@@ -704,12 +706,12 @@ int mctp_local_output(struct sock *sk, struct mctp_route *rt,
 	spin_unlock_irqrestore(&rt->dev->addrs_lock, flags);
 
 	if (rc)
-		return rc;
+		goto out_free;
 
 	if (req_tag & MCTP_HDR_FLAG_TO) {
 		rc = mctp_alloc_local_tag(msk, saddr, daddr, &tag);
 		if (rc)
-			return rc;
+			goto out_free;
 		tag |= MCTP_HDR_FLAG_TO;
 	} else {
 		tag = req_tag;
@@ -737,10 +739,17 @@ int mctp_local_output(struct sock *sk, struct mctp_route *rt,
 	if (skb->len + sizeof(struct mctp_hdr) <= mtu) {
 		hdr->flags_seq_tag = MCTP_HDR_FLAG_SOM | MCTP_HDR_FLAG_EOM |
 			tag;
-		return mctp_do_route(rt, skb);
+		rc = mctp_do_route(rt, skb);
 	} else {
-		return mctp_do_fragment_route(rt, skb, mtu, tag);
+		rc = mctp_do_fragment_route(rt, skb, mtu, tag);
 	}
+
+	/* route output functions consume the skb, even on error */
+	skb = NULL;
+
+out_free:
+	kfree_skb(skb);
+	return rc;
 }
 
 /* route management */

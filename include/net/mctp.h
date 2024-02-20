@@ -191,6 +191,7 @@ struct mctp_route *mctp_route_lookup(struct net *net, unsigned int dnet,
 
 int mctp_do_route(struct mctp_route *rt, struct sk_buff *skb);
 
+/* always takes ownership of skb */
 int mctp_local_output(struct sock *sk, struct mctp_route *rt,
 		      struct sk_buff *skb, mctp_eid_t daddr, u8 req_tag);
 
