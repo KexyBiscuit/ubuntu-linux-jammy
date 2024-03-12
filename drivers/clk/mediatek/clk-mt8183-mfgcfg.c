@@ -30,15 +30,39 @@ static int clk_mt8183_mfg_probe(struct platform_device *pdev)
 {
 	struct clk_onecell_data *clk_data;
 	struct device_node *node = pdev->dev.of_node;
+	int r;
 
 	pm_runtime_enable(&pdev->dev);
+	/*
+	 * Do a pm_runtime_resume_and_get() to workaround a possible
+	 * deadlock between clk_register() and the genpd framework.
+	 */
+	r = pm_runtime_resume_and_get(&pdev->dev);
+	if (r)
+		goto err_disable_pm;
 
 	clk_data = mtk_alloc_clk_data(CLK_MFG_NR_CLK);
+	if (!clk_data) {
+		r = -ENOMEM;
+		goto err_put_pm;
+	}
 
 	mtk_clk_register_gates_with_dev(node, mfg_clks, ARRAY_SIZE(mfg_clks),
 			clk_data, &pdev->dev);
 
-	return of_clk_add_provider(node, of_clk_src_onecell_get, clk_data);
+	r = of_clk_add_provider(node, of_clk_src_onecell_get, clk_data);
+	if (r)
+		goto err_put_pm;
+
+	pm_runtime_put(&pdev->dev);
+
+	return 0;
+
+err_put_pm:
+	pm_runtime_put(&pdev->dev);
+err_disable_pm:
+	pm_runtime_disable(&pdev->dev);
+	return r;
 }
 
 static const struct of_device_id of_match_clk_mt8183_mfg[] = {
