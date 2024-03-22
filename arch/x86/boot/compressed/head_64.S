@@ -272,6 +272,10 @@ SYM_FUNC_START(startup_32)
 	movl	rva(efi32_boot_args)(%ebp), %edi
 	testl	%edi, %edi
 	jz	1f
+	/* Switch to the firmware's stack */
+	movl	rva(efi32_boot_sp)(%ebp), %esp
+	andl	$~7, %esp
+
 	leal	rva(efi64_stub_entry)(%ebp), %eax
 	movl	rva(efi32_boot_args+4)(%ebp), %esi
 	movl	rva(efi32_boot_args+8)(%ebp), %edx	// saved bootparams pointer
@@ -329,6 +333,9 @@ SYM_INNER_LABEL(efi32_pe_stub_entry, SYM_L_LOCAL)
 
 	/* Store firmware IDT descriptor */
 	sidtl	rva(efi32_boot_idt)(%ebp)
+
+	/* Store firmware stack pointer */
+	movl	%esp, rva(efi32_boot_sp)(%ebp)
 
 	/* Disable paging */
 	movl	%cr0, %eax
@@ -762,6 +769,7 @@ SYM_DATA_END_LABEL(boot32_idt, SYM_L_GLOBAL, boot32_idt_end)
 SYM_DATA(image_offset, .long 0)
 #endif
 #ifdef CONFIG_EFI_MIXED
+SYM_DATA_LOCAL(efi32_boot_sp, .long 0)
 SYM_DATA_LOCAL(efi32_boot_args, .long 0, 0, 0)
 SYM_DATA(efi_is64, .byte 1)
 
