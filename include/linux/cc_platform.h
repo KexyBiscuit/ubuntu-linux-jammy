@@ -78,10 +78,12 @@ enum cc_attr {
  * * FALSE - Specified Confidential Computing attribute is not active
  */
 bool cc_platform_has(enum cc_attr attr);
+void cc_random_init(void);
 
 #else	/* !CONFIG_ARCH_HAS_CC_PLATFORM */
 
 static inline bool cc_platform_has(enum cc_attr attr) { return false; }
+static inline void cc_random_init(void) { }
 
 #endif	/* CONFIG_ARCH_HAS_CC_PLATFORM */
 
