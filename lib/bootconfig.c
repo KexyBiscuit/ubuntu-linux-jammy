@@ -854,12 +854,21 @@ static int __init xbc_verify_tree(void)
  * If you need to reuse xbc_init() with new boot config, you can
  * use this.
  */
-void __init xbc_destroy_all(void)
+void __init _xbc_destroy_all(bool early)
 {
 	xbc_data = NULL;
 	xbc_data_size = 0;
 	xbc_node_num = 0;
+#ifdef __KERNEL__
+	if (early)
+		memblock_free_ptr(xbc_nodes,
+				  sizeof(struct xbc_node) * XBC_NODE_MAX);
+	else if (xbc_nodes)
+		memblock_free_late(__pa(xbc_nodes),
+				   sizeof(struct xbc_node) * XBC_NODE_MAX);
+#else
 	memblock_free_ptr(xbc_nodes, sizeof(struct xbc_node) * XBC_NODE_MAX);
+#endif
 	xbc_nodes = NULL;
 	brace_index = 0;
 }
@@ -962,7 +971,7 @@ int __init xbc_init(char *buf, const char **emsg, int *epos)
 			*epos = xbc_err_pos;
 		if (emsg)
 			*emsg = xbc_err_msg;
-		xbc_destroy_all();
+		_xbc_destroy_all(true);
 	} else
 		ret = xbc_node_num;
 
