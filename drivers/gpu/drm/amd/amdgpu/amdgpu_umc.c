@@ -140,6 +140,7 @@ int amdgpu_umc_process_ras_data_cb(struct amdgpu_device *adev,
 	}
 
 	kfree(err_data->err_addr);
+	err_data->err_addr = NULL;
 	return AMDGPU_RAS_SUCCESS;
 }
 
