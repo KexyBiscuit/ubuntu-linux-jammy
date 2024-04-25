@@ -1037,6 +1037,7 @@ cifs_cancelled_callback(struct mid_q_entry *mid)
  */
 struct TCP_Server_Info *cifs_pick_channel(struct cifs_ses *ses)
 {
+	struct TCP_Server_Info *server;
 	uint index = 0;
 
 	if (!ses)
@@ -1049,8 +1050,9 @@ struct TCP_Server_Info *cifs_pick_channel(struct cifs_ses *ses)
 			index = (uint)atomic_inc_return(&ses->chan_seq);
 			index %= ses->chan_count;
 		}
+		server = ses->chans[index].server;
 		spin_unlock(&ses->chan_lock);
-		return ses->chans[index].server;
+		return server;
 	} else {
 		spin_unlock(&ses->chan_lock);
 		return cifs_ses_server(ses);
