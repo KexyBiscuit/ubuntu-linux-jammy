@@ -246,6 +246,12 @@ again:
 	lock_page(page);
 	ptep = get_locked_pte(gmap->mm, uaddr, &ptelock);
 	rc = make_secure_pte(ptep, uaddr, page, uvcb);
+	/*
+	 * Once we drop the PTL, the page may get unmapped and freed
+	 * immediately. We need a temporary reference.
+	 */
+	if (rc == -EAGAIN)
+		get_page(page);
 	pte_unmap_unlock(ptep, ptelock);
 	unlock_page(page);
 out:
@@ -257,6 +263,7 @@ out:
 		 * completion, this is just a useless check, but it is safe.
 		 */
 		wait_on_page_writeback(page);
+		put_page(page);
 	} else if (rc == -EBUSY) {
 		/*
 		 * If we have tried a local drain and the page refcount
