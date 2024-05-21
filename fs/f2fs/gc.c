@@ -1470,13 +1470,12 @@ next_step:
 				continue;
 
 			if (f2fs_has_inline_data(inode)) {
-				iput(inode);
 				set_sbi_flag(sbi, SBI_NEED_FSCK);
-				printk_ratelimited("%sF2FS-fs (%s): "
+				f2fs_err(sbi,
 					"inode %lx has both inline_data flag and "
 					"data block, nid=%u, ofs_in_node=%u",
-					KERN_ERR, sbi->sb->s_id,
 					inode->i_ino, dni.nid, ofs_in_node);
+				iput(inode);
 				continue;
 			}
 
