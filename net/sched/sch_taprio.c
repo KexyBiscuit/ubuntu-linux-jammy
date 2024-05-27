@@ -1469,6 +1469,9 @@ static int taprio_change(struct Qdisc *sch, struct nlattr *opt,
 
 	q->flags = err;
 
+	/* Needed for length_to_duration() during netlink attribute parsing */
+	taprio_set_picos_per_byte(dev, q);
+
 	err = taprio_parse_mqprio_opt(dev, mqprio, extack, q->flags);
 	if (err < 0)
 		return err;
@@ -1508,8 +1511,6 @@ static int taprio_change(struct Qdisc *sch, struct nlattr *opt,
 	err = taprio_parse_clockid(sch, tb, extack);
 	if (err < 0)
 		goto free_sched;
-
-	taprio_set_picos_per_byte(dev, q);
 
 	if (mqprio) {
 		err = netdev_set_num_tc(dev, mqprio->num_tc);
