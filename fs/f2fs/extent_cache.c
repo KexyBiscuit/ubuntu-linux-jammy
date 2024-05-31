@@ -402,13 +402,13 @@ static void __f2fs_init_extent_tree(struct inode *inode, struct page *ipage)
 
 	et = __grab_extent_tree(inode);
 
-	if (!i_ext || !i_ext->len)
+	if (!i_ext)
 		return;
 
 	get_read_extent_info(&ei, i_ext);
 
 	write_lock(&et->lock);
-	if (atomic_read(&et->node_cnt))
+	if (atomic_read(&et->node_cnt) || !ei.len)
 		goto out;
 
 	en = __init_extent_tree(sbi, et, &ei);
@@ -418,6 +418,11 @@ static void __f2fs_init_extent_tree(struct inode *inode, struct page *ipage)
 		spin_unlock(&sbi->extent_lock);
 	}
 out:
+	/* Let's drop, if checkpoint got corrupted. */
+	if (f2fs_cp_error(sbi)) {
+		et->largest.len = 0;
+		et->largest_updated = true;
+	}
 	write_unlock(&et->lock);
 }
 

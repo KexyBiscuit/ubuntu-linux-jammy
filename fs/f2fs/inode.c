@@ -271,18 +271,20 @@ static bool sanity_check_inode(struct inode *inode, struct page *node_page)
 		return false;
 	}
 
-	if (F2FS_I(inode)->extent_tree) {
-		struct extent_info *ei = &F2FS_I(inode)->extent_tree->largest;
+	{
+		struct extent_info ei;
 
-		if (ei->len &&
-			(!f2fs_is_valid_blkaddr(sbi, ei->blk,
+		get_read_extent_info(&ei, &ri->i_ext);
+
+		if (ei.len &&
+			(!f2fs_is_valid_blkaddr(sbi, ei.blk,
 						DATA_GENERIC_ENHANCE) ||
-			!f2fs_is_valid_blkaddr(sbi, ei->blk + ei->len - 1,
+			!f2fs_is_valid_blkaddr(sbi, ei.blk + ei.len - 1,
 						DATA_GENERIC_ENHANCE))) {
 			set_sbi_flag(sbi, SBI_NEED_FSCK);
 			f2fs_warn(sbi, "%s: inode (ino=%lx) extent info [%u, %u, %u] is incorrect, run fsck to fix",
 				  __func__, inode->i_ino,
-				  ei->blk, ei->fofs, ei->len);
+				  ei.blk, ei.fofs, ei.len);
 			return false;
 		}
 	}
@@ -397,8 +399,6 @@ static int do_read_inode(struct inode *inode)
 	fi->i_pino = le32_to_cpu(ri->i_pino);
 	fi->i_dir_level = ri->i_dir_level;
 
-	f2fs_init_extent_tree(inode, node_page);
-
 	get_inline_info(inode, ri);
 
 	fi->i_extra_isize = f2fs_has_extra_attr(inode) ?
@@ -424,6 +424,8 @@ static int do_read_inode(struct inode *inode)
 		f2fs_put_page(node_page, 1);
 		return -EFSCORRUPTED;
 	}
+
+	f2fs_init_extent_tree(inode, node_page);
 
 	/* check data exist */
 	if (f2fs_has_inline_data(inode) && !f2fs_exist_data(inode))
