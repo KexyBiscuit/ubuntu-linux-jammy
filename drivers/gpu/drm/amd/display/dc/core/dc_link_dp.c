@@ -2394,7 +2394,8 @@ bool dp_verify_link_cap_with_retries(
 
 		memset(&link->verified_link_cap, 0,
 				sizeof(struct dc_link_settings));
-		if (!dc_link_detect_sink(link, &type) || type == dc_connection_none) {
+		if (link->link_enc &&
+		    (!dc_link_detect_sink(link, &type) || type == dc_connection_none)) {
 			link->verified_link_cap.lane_count = LANE_COUNT_ONE;
 			link->verified_link_cap.link_rate = LINK_RATE_LOW;
 			link->verified_link_cap.link_spread = LINK_SPREAD_DISABLED;
