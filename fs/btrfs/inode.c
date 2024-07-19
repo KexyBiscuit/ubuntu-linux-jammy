@@ -1315,6 +1315,7 @@ out_unlock:
 					     locked_page,
 					     clear_bits,
 					     page_ops);
+		btrfs_qgroup_free_data(inode, NULL, start, cur_alloc_size);
 		start += cur_alloc_size;
 		if (start >= end)
 			goto out;
@@ -1329,6 +1330,7 @@ out_unlock:
 	extent_clear_unlock_delalloc(inode, start, end, locked_page,
 				     clear_bits | EXTENT_CLEAR_DATA_RESV,
 				     page_ops);
+	btrfs_qgroup_free_data(inode, NULL, start, cur_alloc_size);
 	goto out;
 }
 
@@ -1965,13 +1967,16 @@ error:
 	if (nocow)
 		btrfs_dec_nocow_writers(fs_info, disk_bytenr);
 
-	if (ret && cur_offset < end)
+	if (ret && cur_offset < end) {
 		extent_clear_unlock_delalloc(inode, cur_offset, end,
 					     locked_page, EXTENT_LOCKED |
 					     EXTENT_DELALLOC | EXTENT_DEFRAG |
 					     EXTENT_DO_ACCOUNTING, PAGE_UNLOCK |
 					     PAGE_START_WRITEBACK |
 					     PAGE_END_WRITEBACK);
+		btrfs_qgroup_free_data(inode, NULL, cur_offset,
+				       end - cur_offset + 1);
+	}
 	btrfs_free_path(path);
 	return ret;
 }
