@@ -4476,9 +4476,11 @@ static inline void f2fs_invalidate_internal_cache(struct f2fs_sb_info *sbi,
 	f2fs_invalidate_compress_page(sbi, blkaddr);
 }
 
-static inline void f2fs_handle_page_eio(struct f2fs_sb_info *sbi, pgoff_t ofs,
-					enum page_type type)
+static inline void f2fs_handle_page_eio(struct f2fs_sb_info *sbi,
+				struct page *page, enum page_type type)
 {
+	pgoff_t ofs = page->index;
+
 	if (unlikely(f2fs_cp_error(sbi)))
 		return;
 
