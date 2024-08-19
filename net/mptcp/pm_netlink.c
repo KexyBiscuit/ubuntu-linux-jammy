@@ -871,7 +871,8 @@ int mptcp_pm_nl_mp_prio_send_ack(struct mptcp_sock *msk,
 
 static void mptcp_pm_nl_rm_addr_or_subflow(struct mptcp_sock *msk,
 					   const struct mptcp_rm_list *rm_list,
-					   enum linux_mptcp_mib_field rm_type)
+					   enum linux_mptcp_mib_field rm_type,
+					   bool subflow_endpoint)
 {
 	struct mptcp_subflow_context *subflow, *tmp;
 	struct sock *sk = (struct sock *)msk;
@@ -934,7 +935,8 @@ static void mptcp_pm_nl_rm_addr_or_subflow(struct mptcp_sock *msk,
 			 */
 			if (--msk->pm.add_addr_accepted < mptcp_pm_get_add_addr_accept_max(msk))
 				WRITE_ONCE(msk->pm.accept_addr, true);
-		} else if (rm_type == MPTCP_MIB_RMSUBFLOW) {
+		} else if (rm_type == MPTCP_MIB_RMSUBFLOW && subflow_endpoint &&
+			   msk->pm.local_addr_used) {
 			msk->pm.local_addr_used--;
 		}
 	}
@@ -942,13 +944,16 @@ static void mptcp_pm_nl_rm_addr_or_subflow(struct mptcp_sock *msk,
 
 static void mptcp_pm_nl_rm_addr_received(struct mptcp_sock *msk)
 {
-	mptcp_pm_nl_rm_addr_or_subflow(msk, &msk->pm.rm_list_rx, MPTCP_MIB_RMADDR);
+	mptcp_pm_nl_rm_addr_or_subflow(msk, &msk->pm.rm_list_rx,
+					    MPTCP_MIB_RMADDR, false);
 }
 
 void mptcp_pm_nl_rm_subflow_received(struct mptcp_sock *msk,
-				     const struct mptcp_rm_list *rm_list)
+				     const struct mptcp_rm_list *rm_list,
+				     bool subflow_endpoint)
 {
-	mptcp_pm_nl_rm_addr_or_subflow(msk, rm_list, MPTCP_MIB_RMSUBFLOW);
+	mptcp_pm_nl_rm_addr_or_subflow(msk, rm_list, MPTCP_MIB_RMSUBFLOW,
+					    subflow_endpoint);
 }
 
 void mptcp_pm_nl_work(struct mptcp_sock *msk)
@@ -1501,8 +1506,9 @@ static bool mptcp_pm_remove_anno_addr(struct mptcp_sock *msk,
 }
 
 static int mptcp_nl_remove_subflow_and_signal_addr(struct net *net,
-						   struct mptcp_addr_info *addr)
+						   const struct mptcp_pm_addr_entry *entry)
 {
+	const struct mptcp_addr_info *addr = &entry->addr;
 	struct mptcp_sock *msk;
 	long s_slot = 0, s_num = 0;
 	struct mptcp_rm_list list = { .nr = 0 };
@@ -1519,7 +1525,8 @@ static int mptcp_nl_remove_subflow_and_signal_addr(struct net *net,
 		remove_subflow = lookup_subflow_by_saddr(&msk->conn_list, addr);
 		mptcp_pm_remove_anno_addr(msk, addr, remove_subflow);
 		if (remove_subflow)
-			mptcp_pm_remove_subflow(msk, &list);
+			mptcp_pm_remove_subflow(msk, &list,
+						entry->flags & MPTCP_PM_ADDR_FLAG_SUBFLOW);
 		release_sock(sk);
 
 		sock_put(sk);
@@ -1560,7 +1567,7 @@ static int mptcp_nl_remove_id_zero_address(struct net *net,
 		lock_sock(sk);
 		spin_lock_bh(&msk->pm.lock);
 		mptcp_pm_remove_addr(msk, &list);
-		mptcp_pm_nl_rm_subflow_received(msk, &list);
+		mptcp_pm_nl_rm_subflow_received(msk, &list, false);
 		spin_unlock_bh(&msk->pm.lock);
 		release_sock(sk);
 
@@ -1613,7 +1620,7 @@ static int mptcp_nl_cmd_del_addr(struct sk_buff *skb, struct genl_info *info)
 	__clear_bit(entry->addr.id, pernet->id_bitmap);
 	spin_unlock_bh(&pernet->lock);
 
-	mptcp_nl_remove_subflow_and_signal_addr(sock_net(skb->sk), &entry->addr);
+	mptcp_nl_remove_subflow_and_signal_addr(sock_net(skb->sk), entry);
 	synchronize_rcu();
 	__mptcp_pm_release_addr_entry(entry);
 
@@ -1646,7 +1653,7 @@ static void mptcp_pm_remove_addrs_and_subflows(struct mptcp_sock *msk,
 	}
 
 	if (slist.nr)
-		mptcp_pm_remove_subflow(msk, &slist);
+		mptcp_pm_remove_subflow(msk, &slist, false);
 
 	/* Reset counters: maybe some subflows have been removed before */
 	spin_lock_bh(&msk->pm.lock);
