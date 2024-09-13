@@ -5547,6 +5547,7 @@ skip_type_check:
 	} else if (arg_type_is_int_ptr(arg_type)) {
 		int size = int_ptr_type_to_size(arg_type);
 
+		meta->raw_mode = true;
 		err = check_helper_mem_access(env, regno, size, false, meta);
 		if (err)
 			return err;
