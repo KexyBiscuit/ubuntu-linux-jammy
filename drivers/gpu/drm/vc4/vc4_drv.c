@@ -135,7 +135,7 @@ static void vc4_close(struct drm_device *dev, struct drm_file *file)
 	if (vc4file->bin_bo_used)
 		vc4_v3d_bin_bo_put(vc4);
 
-	vc4_perfmon_close_file(vc4file);
+	vc4_perfmon_close_file(vc4, vc4file);
 	kfree(vc4file);
 }
 

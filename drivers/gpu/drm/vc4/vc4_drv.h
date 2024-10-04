@@ -996,7 +996,7 @@ void vc4_perfmon_stop(struct vc4_dev *vc4, struct vc4_perfmon *perfmon,
 		      bool capture);
 struct vc4_perfmon *vc4_perfmon_find(struct vc4_file *vc4file, int id);
 void vc4_perfmon_open_file(struct vc4_file *vc4file);
-void vc4_perfmon_close_file(struct vc4_file *vc4file);
+void vc4_perfmon_close_file(struct vc4_dev *vc4, struct vc4_file *vc4file);
 int vc4_perfmon_create_ioctl(struct drm_device *dev, void *data,
 			     struct drm_file *file_priv);
 int vc4_perfmon_destroy_ioctl(struct drm_device *dev, void *data,
