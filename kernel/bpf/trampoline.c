@@ -398,7 +398,8 @@ static enum bpf_tramp_prog_type bpf_attach_type_to_tramp(struct bpf_prog *prog)
 	}
 }
 
-int bpf_trampoline_link_prog(struct bpf_prog *prog, struct bpf_trampoline *tr)
+int bpf_trampoline_link_prog(struct bpf_prog *prog, struct bpf_trampoline *tr,
+			     struct bpf_prog *tgt_prog)
 {
 	enum bpf_tramp_prog_type kind;
 	int err = 0;
@@ -423,6 +424,18 @@ int bpf_trampoline_link_prog(struct bpf_prog *prog, struct bpf_trampoline *tr)
 			err = -EBUSY;
 			goto out;
 		}
+		mutex_lock(&tgt_prog->aux->ext_mutex);
+		if (tgt_prog->aux->prog_array_member_cnt) {
+			/* Program extensions can not extend target prog when the
+			 * target prog has been updated to any prog_array map as tail
+			 * callee. This prevents a potential infinite tail call loop.
+			 */
+			err = -EBUSY;
+			mutex_unlock(&tgt_prog->aux->ext_mutex);
+			goto out;
+		}
+		tgt_prog->aux->is_extended = true;
+		mutex_unlock(&tgt_prog->aux->ext_mutex);
 		tr->extension_prog = prog;
 		err = bpf_arch_text_poke(tr->func.addr, BPF_MOD_JUMP, NULL,
 					 prog->bpf_func);
@@ -450,7 +463,8 @@ out:
 }
 
 /* bpf_trampoline_unlink_prog() should never fail. */
-int bpf_trampoline_unlink_prog(struct bpf_prog *prog, struct bpf_trampoline *tr)
+int bpf_trampoline_unlink_prog(struct bpf_prog *prog, struct bpf_trampoline *tr,
+			       struct bpf_prog *tgt_prog)
 {
 	enum bpf_tramp_prog_type kind;
 	int err;
@@ -462,6 +476,9 @@ int bpf_trampoline_unlink_prog(struct bpf_prog *prog, struct bpf_trampoline *tr)
 		err = bpf_arch_text_poke(tr->func.addr, BPF_MOD_JUMP,
 					 tr->extension_prog->bpf_func, NULL);
 		tr->extension_prog = NULL;
+		mutex_lock(&tgt_prog->aux->ext_mutex);
+		tgt_prog->aux->is_extended = false;
+		mutex_unlock(&tgt_prog->aux->ext_mutex);
 		goto out;
 	}
 	hlist_del_init(&prog->aux->tramp_hlist);
