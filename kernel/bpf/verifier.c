@@ -4845,7 +4845,8 @@ mark:
 }
 
 static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
-				   int access_size, bool zero_size_allowed,
+				   int access_size, enum bpf_access_type access_type,
+				   bool zero_size_allowed,
 				   struct bpf_call_arg_meta *meta)
 {
 	struct bpf_reg_state *regs = cur_regs(env), *reg = &regs[regno];
@@ -4858,7 +4859,7 @@ static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
 		return check_packet_access(env, regno, reg->off, access_size,
 					   zero_size_allowed);
 	case PTR_TO_MAP_KEY:
-		if (meta && meta->raw_mode) {
+		if (access_type == BPF_WRITE) {
 			verbose(env, "R%d cannot write into %s\n", regno,
 				reg_type_str(env, reg->type));
 			return -EACCES;
@@ -4867,14 +4868,13 @@ static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
 					       reg->map_ptr->key_size, false);
 	case PTR_TO_MAP_VALUE:
 		if (check_map_access_type(env, regno, reg->off, access_size,
-					  meta && meta->raw_mode ? BPF_WRITE :
-					  BPF_READ))
+					  access_type))
 			return -EACCES;
 		return check_map_access(env, regno, reg->off, access_size,
 					zero_size_allowed);
 	case PTR_TO_MEM:
 		if (type_is_rdonly_mem(reg->type)) {
-			if (meta && meta->raw_mode) {
+			if (access_type == BPF_WRITE) {
 				verbose(env, "R%d cannot write into %s\n", regno,
 					reg_type_str(env, reg->type));
 				return -EACCES;
@@ -4885,7 +4885,7 @@ static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
 					       zero_size_allowed);
 	case PTR_TO_BUF:
 		if (type_is_rdonly_mem(reg->type)) {
-			if (meta && meta->raw_mode) {
+			if (access_type == BPF_WRITE) {
 				verbose(env, "R%d cannot write into %s\n", regno,
 					reg_type_str(env, reg->type));
 				return -EACCES;
@@ -4921,24 +4921,30 @@ static int check_helper_mem_access(struct bpf_verifier_env *env, int regno,
 int check_mem_reg(struct bpf_verifier_env *env, struct bpf_reg_state *reg,
 		   u32 regno, u32 mem_size)
 {
+	bool may_be_null = type_may_be_null(reg->type);
+	struct bpf_reg_state saved_reg;
+	int err;
+
 	if (register_is_null(reg))
 		return 0;
 
-	if (type_may_be_null(reg->type)) {
+	if (may_be_null) {
 		/* Assuming that the register contains a value check if the memory
 		 * access is safe. Temporarily save and restore the register's state as
 		 * the conversion shouldn't be visible to a caller.
 		 */
-		const struct bpf_reg_state saved_reg = *reg;
-		int rv;
-
+		saved_reg = *reg;
 		mark_ptr_not_null_reg(reg);
-		rv = check_helper_mem_access(env, regno, mem_size, true, NULL);
-		*reg = saved_reg;
-		return rv;
 	}
 
-	return check_helper_mem_access(env, regno, mem_size, true, NULL);
+	err = check_helper_mem_access(env, regno, mem_size, BPF_READ, true, NULL);
+	err = err ?: check_helper_mem_access(env, regno, mem_size, BPF_WRITE,
+					     true, NULL);
+
+	if (may_be_null)
+		*reg = saved_reg;
+
+	return err;
 }
 
 /* Implementation details:
@@ -5439,7 +5445,7 @@ skip_type_check:
 			return -EACCES;
 		}
 		err = check_helper_mem_access(env, regno,
-					      meta->map_ptr->key_size, false,
+					      meta->map_ptr->key_size, BPF_READ, false,
 					      NULL);
 	} else if (base_type(arg_type) == ARG_PTR_TO_MAP_VALUE ||
 		   base_type(arg_type) == ARG_PTR_TO_UNINIT_MAP_VALUE) {
@@ -5456,7 +5462,10 @@ skip_type_check:
 		}
 		meta->raw_mode = (arg_type == ARG_PTR_TO_UNINIT_MAP_VALUE);
 		err = check_helper_mem_access(env, regno,
-					      meta->map_ptr->value_size, false,
+					      meta->map_ptr->value_size,
+					      arg_type == ARG_PTR_TO_UNINIT_MAP_VALUE ?
+					      BPF_WRITE : BPF_READ,
+					      false,
 					      meta);
 	} else if (arg_type == ARG_PTR_TO_PERCPU_BTF_ID) {
 		if (!reg->btf_id) {
@@ -5488,6 +5497,10 @@ skip_type_check:
 		meta->raw_mode = (arg_type == ARG_PTR_TO_UNINIT_MEM);
 	} else if (arg_type_is_mem_size(arg_type)) {
 		bool zero_size_allowed = (arg_type == ARG_CONST_SIZE_OR_ZERO);
+		enum bpf_access_type access_type;
+
+		access_type = fn->arg_type[arg - 1] == ARG_PTR_TO_UNINIT_MEM ?
+			      BPF_WRITE : BPF_READ;
 
 		/* This is used to refine r0 return value bounds for helpers
 		 * that enforce this value as an upper bound on return values.
@@ -5518,7 +5531,7 @@ skip_type_check:
 
 		if (reg->umin_value == 0) {
 			err = check_helper_mem_access(env, regno - 1, 0,
-						      zero_size_allowed,
+						      access_type, zero_size_allowed,
 						      meta);
 			if (err)
 				return err;
@@ -5529,9 +5542,8 @@ skip_type_check:
 				regno);
 			return -EACCES;
 		}
-		err = check_helper_mem_access(env, regno - 1,
-					      reg->umax_value,
-					      zero_size_allowed, meta);
+		err = check_helper_mem_access(env, regno - 1, reg->umax_value,
+					      access_type, zero_size_allowed, meta);
 		if (!err)
 			err = mark_chain_precision(env, regno);
 	} else if (arg_type_is_alloc_size(arg_type)) {
@@ -5548,7 +5560,8 @@ skip_type_check:
 		int size = int_ptr_type_to_size(arg_type);
 
 		meta->raw_mode = true;
-		err = check_helper_mem_access(env, regno, size, false, meta);
+		err = check_helper_mem_access(env, regno, size, BPF_WRITE, false,
+					      meta);
 		if (err)
 			return err;
 		err = check_ptr_alignment(env, reg, 0, size, true);
