@@ -22,7 +22,7 @@ int hns_roce_v2_query_cqc_info(struct hns_roce_dev *hr_dev, u32 cqn,
 				HNS_ROCE_CMD_QUERY_CQC,
 				HNS_ROCE_CMD_TIMEOUT_MSECS);
 	if (ret) {
-		dev_err(hr_dev->dev, "QUERY cqc cmd process error\n");
+		dev_err_ratelimited(hr_dev->dev, "QUERY cqc cmd process error\n");
 		goto err_mailbox;
 	}
 
