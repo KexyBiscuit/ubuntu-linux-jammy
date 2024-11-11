@@ -3862,6 +3862,7 @@ cifs_setup_session(const unsigned int xid, struct cifs_ses *ses,
 		if (!linuxExtEnabled)
 			ses->capabilities &= (~server->vals->cap_unix);
 
+		spin_lock(&GlobalMid_Lock);
 		if (ses->auth_key.response) {
 			cifs_dbg(FYI, "Free previous auth_key.response = %p\n",
 				 ses->auth_key.response);
@@ -3869,6 +3870,7 @@ cifs_setup_session(const unsigned int xid, struct cifs_ses *ses,
 			ses->auth_key.response = NULL;
 			ses->auth_key.len = 0;
 		}
+		spin_unlock(&GlobalMid_Lock);
 	}
 
 	cifs_dbg(FYI, "Security Mode: 0x%x Capabilities: 0x%x TimeAdjust: %d\n",
