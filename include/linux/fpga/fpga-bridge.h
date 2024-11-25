@@ -28,6 +28,7 @@ struct fpga_bridge_ops {
  * @dev: FPGA bridge device
  * @mutex: enforces exclusive reference to bridge
  * @br_ops: pointer to struct of FPGA bridge ops
+ * @br_ops_owner: module containing the br_ops
  * @info: fpga image specific information
  * @node: FPGA bridge list node
  * @priv: low level driver private date
@@ -37,6 +38,7 @@ struct fpga_bridge {
 	struct device dev;
 	struct mutex mutex; /* for exclusive reference to bridge */
 	const struct fpga_bridge_ops *br_ops;
+	struct module *br_ops_owner;
 	struct fpga_image_info *info;
 	struct list_head node;
 	void *priv;
@@ -66,7 +68,9 @@ struct fpga_bridge *fpga_bridge_create(struct device *dev, const char *name,
 				       const struct fpga_bridge_ops *br_ops,
 				       void *priv);
 void fpga_bridge_free(struct fpga_bridge *br);
-int fpga_bridge_register(struct fpga_bridge *br);
+#define fpga_bridge_register(br) \
+	__fpga_bridge_register(br, THIS_MODULE)
+int __fpga_bridge_register(struct fpga_bridge *br, struct module *owner);
 void fpga_bridge_unregister(struct fpga_bridge *br);
 
 struct fpga_bridge
