@@ -155,6 +155,7 @@ static void thrustmaster_interrupts(struct hid_device *hdev)
 	struct device *dev = &hdev->dev;
 	struct usb_interface *usbif = to_usb_interface(dev->parent);
 	struct usb_device *usbdev = interface_to_usbdev(usbif);
+	u8 ep_addr[1];
 
 	if (!send_buf) {
 		hid_err(hdev, "failed allocating send buffer\n");
@@ -169,6 +170,14 @@ static void thrustmaster_interrupts(struct hid_device *hdev)
 
 	ep = &usbif->cur_altsetting->endpoint[1];
 	b_ep = ep->desc.bEndpointAddress;
+
+	/* Are the expected endpoints present? */
+	ep_addr[0] = b_ep;
+
+	if (!usb_check_int_endpoints(usbif, ep_addr)) {
+		hid_err(hdev, "Unexpected non-int endpoint\n");
+		return;
+	}
 
 	for (i = 0; i < ARRAY_SIZE(setup_arr); ++i) {
 		memcpy(send_buf, setup_arr[i], setup_arr_sizes[i]);
