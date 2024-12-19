@@ -1482,6 +1482,8 @@ static void io_prep_async_link(struct io_kiocb *req)
 	}
 }
 
+static void io_req_task_queue_fail(struct io_kiocb *req, int ret);
+
 static void io_queue_iowq(struct io_kiocb *req, bool *locked)
 {
 	struct io_ring_ctx *ctx = req->ctx;
@@ -1492,7 +1494,11 @@ static void io_queue_iowq(struct io_kiocb *req, bool *locked)
 	locked = NULL;
 
 	BUG_ON(!tctx);
-	BUG_ON(!tctx->io_wq);
+
+	if ((current->flags & PF_KTHREAD) || !tctx->io_wq) {
+		io_req_task_queue_fail(req, -ECANCELED);
+		return;
+	}
 
 	/* init ->work of the whole link before punting */
 	io_prep_async_link(req);
