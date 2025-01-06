@@ -75,7 +75,10 @@ void brcmf_of_probe(struct device *dev, enum brcmf_bus_type bus_type,
 		char *board_type;
 		const char *tmp;
 
-		of_property_read_string_index(root, "compatible", 0, &tmp);
+		if (of_property_read_string_index(root, "compatible", 0, &tmp)) {
+			of_node_put(root);
+			return;
+		}
 
 		/* get rid of '/' in the compatible string to be able to find the FW */
 		len = strlen(tmp) + 1;
