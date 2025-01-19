@@ -1977,6 +1977,8 @@ int mlx5_ib_dereg_mr(struct ib_mr *ibmr, struct ib_udata *udata)
 {
 	struct mlx5_ib_mr *mr = to_mmr(ibmr);
 	struct mlx5_ib_dev *dev = to_mdev(ibmr->device);
+	bool is_odp = is_odp_mr(mr);
+	bool odp_locked = is_odp;
 	int rc;
 
 	/*
@@ -2018,12 +2020,23 @@ int mlx5_ib_dereg_mr(struct ib_mr *ibmr, struct ib_udata *udata)
 	}
 
 	/* Stop DMA */
+	if (odp_locked)
+		mutex_lock(&to_ib_umem_odp(mr->umem)->umem_mutex);
+
 	rc = 0;
 	if (mr->cache_ent || (mr->umem && mr->umem->is_peer)) {
 		rc = revoke_mr(mr);
+		if (!rc && odp_locked) {
+			to_ib_umem_odp(mr->umem)->private = NULL;
+			mutex_unlock(&to_ib_umem_odp(mr->umem)->umem_mutex);
+			odp_locked = false;
+		}
 		if (mr->umem && mr->umem->is_peer) {
-			if (rc)
+			if (rc) {
+				if (odp_locked)
+					mutex_unlock(&to_ib_umem_odp(mr->umem)->umem_mutex);
 				return rc;
+			}
 			ib_umem_stop_invalidation_notifier(mr->umem);
 		}
 	}
@@ -2037,13 +2050,19 @@ int mlx5_ib_dereg_mr(struct ib_mr *ibmr, struct ib_udata *udata)
 
 	if (!mr->cache_ent) {
 		rc = destroy_mkey(to_mdev(mr->ibmr.device), mr);
-		if (rc)
+		if (rc) {
+			if (odp_locked)
+				mutex_unlock(&to_ib_umem_odp(mr->umem)->umem_mutex);
 			return rc;
+		}
+	}
+
+	if (odp_locked) {
+		to_ib_umem_odp(mr->umem)->private = NULL;
+		mutex_unlock(&to_ib_umem_odp(mr->umem)->umem_mutex);
 	}
 
 	if (mr->umem) {
-		bool is_odp = is_odp_mr(mr);
-
 		if (!is_odp)
 			atomic_sub(ib_umem_num_pages(mr->umem),
 				   &dev->mdev->priv.reg_pages);
