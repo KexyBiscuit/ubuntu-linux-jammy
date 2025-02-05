@@ -372,6 +372,7 @@ int amdgpu_device_ip_block_add(struct amdgpu_device *adev,
  */
 bool amdgpu_get_bios(struct amdgpu_device *adev);
 bool amdgpu_read_bios(struct amdgpu_device *adev);
+void amdgpu_bios_release(struct amdgpu_device *adev);
 
 /*
  * Clocks
