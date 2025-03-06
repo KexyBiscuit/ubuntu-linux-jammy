@@ -192,8 +192,14 @@ static int mctp_frag_queue(struct mctp_sk_key *key, struct sk_buff *skb)
 		& MCTP_HDR_SEQ_MASK;
 
 	if (!key->reasm_head) {
-		key->reasm_head = skb;
-		key->reasm_tailp = &(skb_shinfo(skb)->frag_list);
+		/* Since we're manipulating the shared frag_list, ensure it isn't
+		 * shared with any other SKBs.
+		 */
+		key->reasm_head = skb_unshare(skb, GFP_ATOMIC);
+		if (!key->reasm_head)
+			return -ENOMEM;
+
+		key->reasm_tailp = &(skb_shinfo(key->reasm_head)->frag_list);
 		key->last_seq = this_seq;
 		return 0;
 	}
@@ -314,15 +320,25 @@ static int mctp_route_input(struct mctp_route *route, struct sk_buff *skb)
 			/* we can queue without the reasm lock here, as the
 			 * key isn't observable yet
 			 */
-			mctp_frag_queue(key, skb);
+			rc = mctp_frag_queue(key, skb);
+			if (rc == -ENOMEM) {
+				/* skb_unshare() has already freed the skb */
+				skb = NULL;
+			} else if (!rc) {
+				/* reasm_head owns the (possibly copied) skb */
+				skb = NULL;
 
-			/* if the key_add fails, we've raced with another
-			 * SOM packet with the same src, dest and tag. There's
-			 * no way to distinguish future packets, so all we
-			 * can do is drop; we'll free the skb on exit from
-			 * this function.
-			 */
-			rc = mctp_key_add(key, msk);
+				/* if the key_add fails, we've raced with another
+				 * SOM packet with the same src, dest and tag. There's
+				 * no way to distinguish future packets, so all we
+				 * can do is drop.
+				 */
+				rc = mctp_key_add(key, msk);
+				if (rc) {
+					kfree_skb(key->reasm_head);
+					key->reasm_head = NULL;
+				}
+			}
 			if (rc)
 				kfree(key);
 
@@ -337,6 +353,9 @@ static int mctp_route_input(struct mctp_route *route, struct sk_buff *skb)
 			} else {
 				rc = mctp_frag_queue(key, skb);
 				spin_unlock_irqrestore(&key->reasm_lock, f);
+				/* -ENOMEM: skb_unshare() already freed the skb */
+				if (!rc || rc == -ENOMEM)
+					skb = NULL;
 			}
 		}
 
@@ -352,6 +371,9 @@ static int mctp_route_input(struct mctp_route *route, struct sk_buff *skb)
 			rc = -EINVAL;
 		else
 			rc = mctp_frag_queue(key, skb);
+		/* -ENOMEM: skb_unshare() already freed the skb */
+		if (!rc || rc == -ENOMEM)
+			skb = NULL;
 
 		/* end of message? deliver to socket, and we're done with
 		 * the reassembly/response key
