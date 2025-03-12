@@ -270,13 +270,12 @@ static int error_context(struct mce *m, struct pt_regs *regs)
 	if (!mc_recoverable(m->mcgstatus))
 		return IN_KERNEL;
 
+	if (regs && is_copy_from_user(regs)) {
+		m->kflags |= MCE_IN_KERNEL_COPYIN | MCE_IN_KERNEL_RECOV;
+		return IN_KERNEL_RECOV;
+	}
+
 	switch (ex_get_fixup_type(m->ip)) {
-	case EX_TYPE_UACCESS:
-	case EX_TYPE_COPY:
-		if (!regs || !is_copy_from_user(regs))
-			return IN_KERNEL;
-		m->kflags |= MCE_IN_KERNEL_COPYIN;
-		fallthrough;
 	case EX_TYPE_FAULT_MCE_SAFE:
 	case EX_TYPE_DEFAULT_MCE_SAFE:
 		m->kflags |= MCE_IN_KERNEL_RECOV;
