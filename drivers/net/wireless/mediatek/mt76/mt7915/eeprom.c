@@ -39,7 +39,8 @@ static int mt7915_eeprom_load(struct mt7915_dev *dev)
 					 MT7915_EEPROM_BLOCK_SIZE);
 		for (i = 0; i < block_num; i++)
 			mt7915_mcu_get_eeprom(dev,
-					      i * MT7915_EEPROM_BLOCK_SIZE);
+					      i * MT7915_EEPROM_BLOCK_SIZE,
+					      NULL);
 	}
 
 	return ret;
