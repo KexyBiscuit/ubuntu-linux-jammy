@@ -176,6 +176,7 @@ static void thrustmaster_interrupts(struct hid_device *hdev)
 	ep_addr[1] = 0;
 
 	if (!usb_check_int_endpoints(usbif, ep_addr)) {
+		kfree(send_buf);
 		hid_err(hdev, "Unexpected non-int endpoint\n");
 		return;
 	}
