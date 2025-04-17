@@ -172,6 +172,9 @@ void hdcp_update_display(struct hdcp_workqueue *hdcp_work,
 	struct mod_hdcp_display_query query;
 
 	mutex_lock(&hdcp_w->mutex);
+	drm_connector_get(&aconnector->base);
+	if (hdcp_w->aconnector)
+		drm_connector_put(&hdcp_w->aconnector->base);
 	hdcp_w->aconnector = aconnector;
 
 	query.display = NULL;
@@ -225,7 +228,6 @@ static void hdcp_remove_display(struct hdcp_workqueue *hdcp_work,
 	struct drm_connector_state *conn_state = aconnector->base.state;
 
 	mutex_lock(&hdcp_w->mutex);
-	hdcp_w->aconnector = aconnector;
 
 	/* the removal of display will invoke auth reset -> hdcp destroy and
 	 * we'd expect the Content Protection (CP) property changed back to
@@ -240,6 +242,10 @@ static void hdcp_remove_display(struct hdcp_workqueue *hdcp_work,
 	}
 
 	mod_hdcp_remove_display(&hdcp_w->hdcp, aconnector->base.index, &hdcp_w->output);
+	if (hdcp_w->aconnector) {
+		drm_connector_put(&hdcp_w->aconnector->base);
+		hdcp_w->aconnector = NULL;
+	}
 
 	process_output(hdcp_w);
 	mutex_unlock(&hdcp_w->mutex);
@@ -254,6 +260,10 @@ void hdcp_reset_display(struct hdcp_workqueue *hdcp_work, unsigned int link_inde
 
 	cancel_delayed_work(&hdcp_w->property_validate_dwork);
 	hdcp_w->encryption_status = MOD_HDCP_ENCRYPTION_STATUS_HDCP_OFF;
+	if (hdcp_w->aconnector) {
+		drm_connector_put(&hdcp_w->aconnector->base);
+		hdcp_w->aconnector = NULL;
+	}
 
 	process_output(hdcp_w);
 
@@ -294,9 +304,19 @@ static void event_property_update(struct work_struct *work)
 {
 
 	struct hdcp_workqueue *hdcp_work = container_of(work, struct hdcp_workqueue, property_update_work);
-	struct amdgpu_dm_connector *aconnector = hdcp_work->aconnector;
-	struct drm_device *dev = hdcp_work->aconnector->base.dev;
+	struct amdgpu_dm_connector *aconnector;
+	struct drm_device *dev;
 	long ret;
+
+	mutex_lock(&hdcp_work->mutex);
+	aconnector = hdcp_work->aconnector;
+	if (!aconnector) {
+		mutex_unlock(&hdcp_work->mutex);
+		return;
+	}
+	drm_connector_get(&aconnector->base);
+	mutex_unlock(&hdcp_work->mutex);
+	dev = aconnector->base.dev;
 
 	drm_modeset_lock(&dev->mode_config.connection_mutex, NULL);
 	mutex_lock(&hdcp_work->mutex);
@@ -325,6 +345,7 @@ static void event_property_update(struct work_struct *work)
 
 	mutex_unlock(&hdcp_work->mutex);
 	drm_modeset_unlock(&dev->mode_config.connection_mutex);
+	drm_connector_put(&aconnector->base);
 }
 
 static void event_property_validate(struct work_struct *work)
@@ -332,12 +353,12 @@ static void event_property_validate(struct work_struct *work)
 	struct hdcp_workqueue *hdcp_work =
 		container_of(to_delayed_work(work), struct hdcp_workqueue, property_validate_dwork);
 	struct mod_hdcp_display_query query;
-	struct amdgpu_dm_connector *aconnector = hdcp_work->aconnector;
-
-	if (!aconnector)
-		return;
+	struct amdgpu_dm_connector *aconnector;
 
 	mutex_lock(&hdcp_work->mutex);
+	aconnector = hdcp_work->aconnector;
+	if (!aconnector)
+		goto out;
 
 	query.encryption_status = MOD_HDCP_ENCRYPTION_STATUS_HDCP_OFF;
 	mod_hdcp_query_display(&hdcp_work->hdcp, aconnector->base.index, &query);
@@ -347,6 +368,7 @@ static void event_property_validate(struct work_struct *work)
 		schedule_work(&hdcp_work->property_update_work);
 	}
 
+out:
 	mutex_unlock(&hdcp_work->mutex);
 }
 
