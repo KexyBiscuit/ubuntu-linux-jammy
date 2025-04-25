@@ -247,13 +247,14 @@ theend_sgs:
 		if (nr_sgs > 0)
 			dma_unmap_sg(ce->dev, areq->src, sg_nents(areq->src),
 				     DMA_TO_DEVICE);
-		dma_unmap_sg(ce->dev, areq->dst, sg_nents(areq->dst),
-			     DMA_FROM_DEVICE);
+		if (nr_sgd > 0)
+			dma_unmap_sg(ce->dev, areq->dst, sg_nents(areq->dst),
+				     DMA_FROM_DEVICE);
 	}
 
 theend_iv:
 	if (areq->iv && ivsize > 0) {
-		if (rctx->addr_iv)
+		if (!dma_mapping_error(ce->dev, rctx->addr_iv))
 			dma_unmap_single(ce->dev, rctx->addr_iv, rctx->ivlen, DMA_TO_DEVICE);
 		offset = areq->cryptlen - ivsize;
 		if (rctx->op_dir & CE_DECRYPTION) {
