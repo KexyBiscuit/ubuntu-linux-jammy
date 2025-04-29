@@ -3203,8 +3203,8 @@ static noinline_for_stack int scrub_stripe(struct scrub_ctx *sctx,
 	int extent_mirror_num;
 	int stop_loop = 0;
 
-	if (unlikely(!root)) {
-		btrfs_err(fs_info, "no valid extent root for scrub");
+	if (unlikely(!root || !csum_root)) {
+		btrfs_err(fs_info, "no valid extent or csum root for scrub");
 		return -EUCLEAN;
 	}
 
