@@ -804,6 +804,9 @@ void do_secure_storage_access(struct pt_regs *regs)
 
 	switch (get_fault_type(regs)) {
 	case USER_FAULT:
+		if (faulthandler_disabled())
+			return do_fault_error(regs, VM_READ | VM_WRITE,
+					      VM_FAULT_BADMAP);
 		mm = current->mm;
 		mmap_read_lock(mm);
 		vma = find_vma(mm, addr);
