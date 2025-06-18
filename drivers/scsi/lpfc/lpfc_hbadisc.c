@@ -177,7 +177,8 @@ lpfc_dev_loss_tmo_callbk(struct fc_rport *rport)
 	 * The teardown process cleans up the node via lpfc_drop_node.
 	 */
 	if ((vport->load_flag & FC_UNLOADING) ||
-	    !(phba->hba_flag & HBA_SETUP)) {
+	    (phba->sli_rev == LPFC_SLI_REV4 &&
+	    !(phba->hba_flag & HBA_SETUP))) {
 		((struct lpfc_rport_data *)rport->dd_data)->pnode = NULL;
 		ndlp->rport = NULL;
 
