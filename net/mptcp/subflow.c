@@ -1248,6 +1248,20 @@ static bool subflow_can_fallback(struct mptcp_subflow_context *subflow)
 		return READ_ONCE(msk->allow_infinite_fallback);
 }
 
+static bool mptcp_subflow_fail(struct mptcp_sock *msk)
+{
+	/* we are really failing, prevent any later subflow join */
+	spin_lock_bh(&msk->fallback_lock);
+	if (!msk->allow_infinite_fallback) {
+		spin_unlock_bh(&msk->fallback_lock);
+		return false;
+	}
+	msk->allow_subflows = false;
+	spin_unlock_bh(&msk->fallback_lock);
+
+	return true;
+}
+
 static bool subflow_check_data_avail(struct sock *ssk)
 {
 	struct mptcp_subflow_context *subflow = mptcp_subflow_ctx(ssk);
@@ -1313,8 +1327,8 @@ fallback:
 	    (subflow->mp_join || subflow->valid_csum_seen)) {
 		subflow->send_mp_fail = 1;
 
-		if (mptcp_has_another_subflow(ssk) ||
-		    !READ_ONCE(msk->allow_infinite_fallback)) {
+		if (!mptcp_subflow_fail(msk) ||
+		    mptcp_has_another_subflow(ssk)) {
 			while ((skb = skb_peek(&ssk->sk_receive_queue)))
 				sk_eat_skb(ssk, skb);
 		}
