@@ -593,19 +593,13 @@ static bool mptcp_check_data_fin(struct sock *sk)
 
 static void mptcp_dss_corruption(struct mptcp_sock *msk, struct sock *ssk)
 {
-	if (READ_ONCE(msk->allow_infinite_fallback)) {
+	if (RB_EMPTY_ROOT(&msk->out_of_order_queue) && mptcp_try_fallback(ssk)) {
 		/* The caller possibly is not holding the msk socket lock, but
 		 * in the fallback case only the current subflow is touching
 		 * the OoO queue.
 		 */
-		if (!RB_EMPTY_ROOT(&msk->out_of_order_queue)) {
-			MPTCP_INC_STATS(sock_net(ssk), MPTCP_MIB_DSSCORRUPTIONRESET);
-			mptcp_subflow_reset(ssk);
-			return;
-		}
 		MPTCP_INC_STATS(sock_net(ssk),
 				MPTCP_MIB_DSSCORRUPTIONFALLBACK);
-		mptcp_do_fallback(ssk);
 	} else {
 		MPTCP_INC_STATS(sock_net(ssk), MPTCP_MIB_DSSCORRUPTIONRESET);
 		mptcp_subflow_reset(ssk);
@@ -848,12 +842,27 @@ void mptcp_data_ready(struct sock *sk, struct sock *ssk)
 	mptcp_data_unlock(sk);
 }
 
+static void mptcp_subflow_joined(struct mptcp_sock *msk, struct sock *ssk)
+{
+	mptcp_subflow_ctx(ssk)->map_seq = READ_ONCE(msk->ack_seq);
+	WRITE_ONCE(msk->allow_infinite_fallback, false);
+	mptcp_event(MPTCP_EVENT_SUB_ESTABLISHED, msk, ssk, GFP_ATOMIC);
+}
+
 static bool __mptcp_finish_join(struct mptcp_sock *msk, struct sock *ssk)
 {
 	struct sock *sk = (struct sock *)msk;
 
 	if (sk->sk_state != TCP_ESTABLISHED)
 		return false;
+
+	spin_lock_bh(&msk->fallback_lock);
+	if (__mptcp_check_fallback(msk)) {
+		spin_unlock_bh(&msk->fallback_lock);
+		return false;
+	}
+	mptcp_subflow_joined(msk, ssk);
+	spin_unlock_bh(&msk->fallback_lock);
 
 	/* attach to msk socket only after we are sure we will deal with it
 	 * at close time
@@ -1279,6 +1288,7 @@ struct mptcp_sendmsg_info {
 	u16 sent;
 	unsigned int flags;
 	bool data_lock_held;
+	bool atomic;
 };
 
 static int mptcp_check_allowed_size(struct mptcp_sock *msk, u64 data_seq,
@@ -1344,14 +1354,18 @@ static struct sk_buff *__mptcp_alloc_tx_skb(struct sock *sk, struct sock *ssk, g
 	return NULL;
 }
 
-static struct sk_buff *mptcp_alloc_tx_skb(struct sock *sk, struct sock *ssk, bool data_lock_held)
+static struct sk_buff *mptcp_alloc_tx_skb(struct sock *sk, struct sock *ssk,
+					  bool data_lock_held, bool atomic)
 {
-	gfp_t gfp = data_lock_held ? GFP_ATOMIC : sk->sk_allocation;
+	gfp_t gfp = (data_lock_held || atomic) ? GFP_ATOMIC : sk->sk_allocation;
 
+	/* atomic callers without the msk data lock reclaim before entering
+	 * the atomic section
+	 */
 	if (unlikely(tcp_under_memory_pressure(sk))) {
 		if (data_lock_held)
 			__mptcp_mem_reclaim_partial(sk);
-		else
+		else if (!atomic)
 			mptcp_mem_reclaim_partial(sk);
 	}
 	return __mptcp_alloc_tx_skb(sk, ssk, gfp);
@@ -1423,7 +1437,8 @@ static int mptcp_sendmsg_frag(struct sock *sk, struct sock *ssk,
 		copy -= skb->len;
 	} else {
 alloc_skb:
-		skb = mptcp_alloc_tx_skb(sk, ssk, info->data_lock_held);
+		skb = mptcp_alloc_tx_skb(sk, ssk, info->data_lock_held,
+					 info->atomic);
 		if (!skb)
 			return -ENOMEM;
 
@@ -2525,8 +2540,8 @@ static void mptcp_check_fastclose(struct mptcp_sock *msk)
 
 static void __mptcp_retrans(struct sock *sk)
 {
+	struct mptcp_sendmsg_info info = { .atomic = true, };
 	struct mptcp_sock *msk = mptcp_sk(sk);
-	struct mptcp_sendmsg_info info = {};
 	struct mptcp_data_frag *dfrag;
 	size_t copied = 0;
 	struct sock *ssk;
@@ -2557,6 +2572,18 @@ static void __mptcp_retrans(struct sock *sk)
 	/* limit retransmission to the bytes already sent on some subflows */
 	info.sent = 0;
 	info.limit = READ_ONCE(msk->csum_enabled) ? dfrag->data_len : dfrag->already_sent;
+
+	if (unlikely(tcp_under_memory_pressure(sk)))
+		mptcp_mem_reclaim_partial(sk);
+
+	/* make the whole retrans decision, xmit, disallow fallback atomic */
+	spin_lock_bh(&msk->fallback_lock);
+	if (__mptcp_check_fallback(msk)) {
+		spin_unlock_bh(&msk->fallback_lock);
+		release_sock(ssk);
+		return;
+	}
+
 	while (info.sent < info.limit) {
 		ret = mptcp_sendmsg_frag(sk, ssk, dfrag, &info);
 		if (ret <= 0)
@@ -2572,6 +2599,7 @@ static void __mptcp_retrans(struct sock *sk)
 			 info.size_goal);
 		WRITE_ONCE(msk->allow_infinite_fallback, false);
 	}
+	spin_unlock_bh(&msk->fallback_lock);
 
 	release_sock(ssk);
 
@@ -2652,6 +2680,7 @@ static int __mptcp_init_sock(struct sock *sk)
 	msk->recovery = false;
 
 	mptcp_pm_data_init(msk);
+	spin_lock_init(&msk->fallback_lock);
 
 	/* re-use the csk retrans timer for MPTCP-level retrans */
 	timer_setup(&msk->sk.icsk_retransmit_timer, mptcp_retransmit_timer, 0);
@@ -3369,8 +3398,17 @@ bool mptcp_finish_join(struct sock *ssk)
 		return false;
 	}
 
-	if (!msk->pm.server_side)
-		goto out;
+	/* active subflow, already present inside the conn_list */
+	if (!msk->pm.server_side) {
+		spin_lock_bh(&msk->fallback_lock);
+		if (__mptcp_check_fallback(msk)) {
+			spin_unlock_bh(&msk->fallback_lock);
+			return false;
+		}
+		mptcp_subflow_joined(msk, ssk);
+		spin_unlock_bh(&msk->fallback_lock);
+		return true;
+	}
 
 	if (!mptcp_pm_allow_new_subflow(msk))
 		goto err_prohibited;
@@ -3403,11 +3441,6 @@ err_prohibited:
 		return false;
 	}
 
-	subflow->map_seq = READ_ONCE(msk->ack_seq);
-	WRITE_ONCE(msk->allow_infinite_fallback, false);
-
-out:
-	mptcp_event(MPTCP_EVENT_SUB_ESTABLISHED, msk, ssk, GFP_ATOMIC);
 	return true;
 }
 
@@ -3473,7 +3506,7 @@ static void mptcp_subflow_early_fallback(struct mptcp_sock *msk,
 					 struct mptcp_subflow_context *subflow)
 {
 	subflow->request_mptcp = 0;
-	__mptcp_do_fallback(msk);
+	WARN_ON_ONCE(!__mptcp_try_fallback(msk));
 }
 
 static int mptcp_stream_connect(struct socket *sock, struct sockaddr *uaddr,
