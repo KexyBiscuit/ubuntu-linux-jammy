@@ -1201,7 +1201,7 @@ int f2fs_truncate_partial_cluster(struct inode *inode, u64 from, bool lock)
 
 		for (i = cluster_size - 1; i >= 0; i--) {
 			struct page *page = rpages[i];
-			loff_t start = page->index << PAGE_SHIFT;
+			loff_t start = (loff_t)page->index << PAGE_SHIFT;
 
 			if (from <= start) {
 				zero_user_segment(page, 0, PAGE_SIZE);
