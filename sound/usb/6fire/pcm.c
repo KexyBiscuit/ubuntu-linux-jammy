@@ -289,7 +289,7 @@ static void usb6fire_pcm_in_urb_handler(struct urb *usb_urb)
 	struct pcm_urb *out_urb = in_urb->peer;
 	struct pcm_runtime *rt = in_urb->chip->pcm;
 	struct pcm_substream *sub;
-	unsigned long flags;
+	bool period_elapsed;
 	int total_length = 0;
 	int frame_count;
 	int frame;
@@ -313,17 +313,19 @@ static void usb6fire_pcm_in_urb_handler(struct urb *usb_urb)
 
 	/* receive our capture data */
 	sub = &rt->capture;
-	spin_lock_irqsave(&sub->lock, flags);
-	if (sub->active) {
-		usb6fire_pcm_capture(sub, in_urb);
-		if (sub->period_off >= sub->instance->runtime->period_size) {
-			sub->period_off %= sub->instance->runtime->period_size;
-			spin_unlock_irqrestore(&sub->lock, flags);
-			snd_pcm_period_elapsed(sub->instance);
-		} else
-			spin_unlock_irqrestore(&sub->lock, flags);
-	} else
-		spin_unlock_irqrestore(&sub->lock, flags);
+	period_elapsed = false;
+	{
+		guard(spinlock_irqsave)(&sub->lock);
+		if (sub->active) {
+			usb6fire_pcm_capture(sub, in_urb);
+			if (sub->period_off >= sub->instance->runtime->period_size) {
+				sub->period_off %= sub->instance->runtime->period_size;
+				period_elapsed = true;
+			}
+		}
+	}
+	if (period_elapsed)
+		snd_pcm_period_elapsed(sub->instance);
 
 	/* setup out urb structure */
 	for (i = 0; i < PCM_N_PACKETS_PER_URB; i++) {
@@ -338,17 +340,19 @@ static void usb6fire_pcm_in_urb_handler(struct urb *usb_urb)
 
 	/* now send our playback data (if a free out urb was found) */
 	sub = &rt->playback;
-	spin_lock_irqsave(&sub->lock, flags);
-	if (sub->active) {
-		usb6fire_pcm_playback(sub, out_urb);
-		if (sub->period_off >= sub->instance->runtime->period_size) {
-			sub->period_off %= sub->instance->runtime->period_size;
-			spin_unlock_irqrestore(&sub->lock, flags);
-			snd_pcm_period_elapsed(sub->instance);
-		} else
-			spin_unlock_irqrestore(&sub->lock, flags);
-	} else
-		spin_unlock_irqrestore(&sub->lock, flags);
+	period_elapsed = false;
+	{
+		guard(spinlock_irqsave)(&sub->lock);
+		if (sub->active) {
+			usb6fire_pcm_playback(sub, out_urb);
+			if (sub->period_off >= sub->instance->runtime->period_size) {
+				sub->period_off %= sub->instance->runtime->period_size;
+				period_elapsed = true;
+			}
+		}
+	}
+	if (period_elapsed)
+		snd_pcm_period_elapsed(sub->instance);
 
 	/* setup the 4th byte of each sample (0x40 for analog channels) */
 	dest = out_urb->buffer;
@@ -392,58 +396,59 @@ static int usb6fire_pcm_open(struct snd_pcm_substream *alsa_sub)
 	if (rt->panic)
 		return -EPIPE;
 
-	mutex_lock(&rt->stream_mutex);
-	alsa_rt->hw = pcm_hw;
+	{
+		guard(mutex)(&rt->stream_mutex);
+		alsa_rt->hw = pcm_hw;
 
-	if (alsa_sub->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		if (rt->rate < ARRAY_SIZE(rates))
-			alsa_rt->hw.rates = rates_alsaid[rt->rate];
-		alsa_rt->hw.channels_max = OUT_N_CHANNELS;
-		sub = &rt->playback;
-	} else if (alsa_sub->stream == SNDRV_PCM_STREAM_CAPTURE) {
-		if (rt->rate < ARRAY_SIZE(rates))
-			alsa_rt->hw.rates = rates_alsaid[rt->rate];
-		alsa_rt->hw.channels_max = IN_N_CHANNELS;
-		sub = &rt->capture;
+		if (alsa_sub->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+			if (rt->rate < ARRAY_SIZE(rates))
+				alsa_rt->hw.rates = rates_alsaid[rt->rate];
+			alsa_rt->hw.channels_max = OUT_N_CHANNELS;
+			sub = &rt->playback;
+		} else if (alsa_sub->stream == SNDRV_PCM_STREAM_CAPTURE) {
+			if (rt->rate < ARRAY_SIZE(rates))
+				alsa_rt->hw.rates = rates_alsaid[rt->rate];
+			alsa_rt->hw.channels_max = IN_N_CHANNELS;
+			sub = &rt->capture;
+		}
+
+		if (!sub) {
+			dev_err(&rt->chip->dev->dev, "invalid stream type.\n");
+			return -EINVAL;
+		}
+
+		sub->instance = alsa_sub;
+		sub->active = false;
+		return 0;
 	}
-
-	if (!sub) {
-		mutex_unlock(&rt->stream_mutex);
-		dev_err(&rt->chip->dev->dev, "invalid stream type.\n");
-		return -EINVAL;
-	}
-
-	sub->instance = alsa_sub;
-	sub->active = false;
-	mutex_unlock(&rt->stream_mutex);
-	return 0;
 }
 
 static int usb6fire_pcm_close(struct snd_pcm_substream *alsa_sub)
 {
 	struct pcm_runtime *rt = snd_pcm_substream_chip(alsa_sub);
 	struct pcm_substream *sub = usb6fire_pcm_get_substream(alsa_sub);
-	unsigned long flags;
 
 	if (rt->panic)
 		return 0;
 
-	mutex_lock(&rt->stream_mutex);
-	if (sub) {
-		/* deactivate substream */
-		spin_lock_irqsave(&sub->lock, flags);
-		sub->instance = NULL;
-		sub->active = false;
-		spin_unlock_irqrestore(&sub->lock, flags);
+	{
+		guard(mutex)(&rt->stream_mutex);
+		if (sub) {
+			/* deactivate substream */
+			{
+				guard(spinlock_irqsave)(&sub->lock);
+				sub->instance = NULL;
+				sub->active = false;
+			}
 
-		/* all substreams closed? if so, stop streaming */
-		if (!rt->playback.instance && !rt->capture.instance) {
-			usb6fire_pcm_stream_stop(rt);
-			rt->rate = ARRAY_SIZE(rates);
+			/* all substreams closed? if so, stop streaming */
+			if (!rt->playback.instance && !rt->capture.instance) {
+				usb6fire_pcm_stream_stop(rt);
+				rt->rate = ARRAY_SIZE(rates);
+			}
 		}
+		return 0;
 	}
-	mutex_unlock(&rt->stream_mutex);
-	return 0;
 }
 
 static int usb6fire_pcm_prepare(struct snd_pcm_substream *alsa_sub)
@@ -458,67 +463,62 @@ static int usb6fire_pcm_prepare(struct snd_pcm_substream *alsa_sub)
 	if (!sub)
 		return -ENODEV;
 
-	mutex_lock(&rt->stream_mutex);
-	sub->dma_off = 0;
-	sub->period_off = 0;
+	{
+		guard(mutex)(&rt->stream_mutex);
+		sub->dma_off = 0;
+		sub->period_off = 0;
 
-	if (rt->stream_state == STREAM_DISABLED) {
-		for (rt->rate = 0; rt->rate < ARRAY_SIZE(rates); rt->rate++)
-			if (alsa_rt->rate == rates[rt->rate])
-				break;
-		if (rt->rate == ARRAY_SIZE(rates)) {
-			mutex_unlock(&rt->stream_mutex);
-			dev_err(&rt->chip->dev->dev,
-				"invalid rate %d in prepare.\n",
-				alsa_rt->rate);
-			return -EINVAL;
-		}
+		if (rt->stream_state == STREAM_DISABLED) {
+			for (rt->rate = 0; rt->rate < ARRAY_SIZE(rates); rt->rate++)
+				if (alsa_rt->rate == rates[rt->rate])
+					break;
+			if (rt->rate == ARRAY_SIZE(rates)) {
+				dev_err(&rt->chip->dev->dev,
+					"invalid rate %d in prepare.\n",
+					alsa_rt->rate);
+				return -EINVAL;
+			}
 
-		ret = usb6fire_pcm_set_rate(rt);
-		if (ret) {
-			mutex_unlock(&rt->stream_mutex);
-			return ret;
+			ret = usb6fire_pcm_set_rate(rt);
+			if (ret)
+				return ret;
+			ret = usb6fire_pcm_stream_start(rt);
+			if (ret) {
+				dev_err(&rt->chip->dev->dev,
+					"could not start pcm stream.\n");
+				return ret;
+			}
 		}
-		ret = usb6fire_pcm_stream_start(rt);
-		if (ret) {
-			mutex_unlock(&rt->stream_mutex);
-			dev_err(&rt->chip->dev->dev,
-				"could not start pcm stream.\n");
-			return ret;
-		}
+		return 0;
 	}
-	mutex_unlock(&rt->stream_mutex);
-	return 0;
 }
 
 static int usb6fire_pcm_trigger(struct snd_pcm_substream *alsa_sub, int cmd)
 {
 	struct pcm_substream *sub = usb6fire_pcm_get_substream(alsa_sub);
 	struct pcm_runtime *rt = snd_pcm_substream_chip(alsa_sub);
-	unsigned long flags;
 
 	if (rt->panic)
 		return -EPIPE;
 	if (!sub)
 		return -ENODEV;
 
-	switch (cmd) {
-	case SNDRV_PCM_TRIGGER_START:
-	case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
-		spin_lock_irqsave(&sub->lock, flags);
-		sub->active = true;
-		spin_unlock_irqrestore(&sub->lock, flags);
-		return 0;
+	{
+		guard(spinlock_irqsave)(&sub->lock);
+		switch (cmd) {
+		case SNDRV_PCM_TRIGGER_START:
+		case SNDRV_PCM_TRIGGER_PAUSE_RELEASE:
+			sub->active = true;
+			return 0;
 
-	case SNDRV_PCM_TRIGGER_STOP:
-	case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
-		spin_lock_irqsave(&sub->lock, flags);
-		sub->active = false;
-		spin_unlock_irqrestore(&sub->lock, flags);
-		return 0;
+		case SNDRV_PCM_TRIGGER_STOP:
+		case SNDRV_PCM_TRIGGER_PAUSE_PUSH:
+			sub->active = false;
+			return 0;
 
-	default:
-		return -EINVAL;
+		default:
+			return -EINVAL;
+		}
 	}
 }
 
@@ -527,16 +527,16 @@ static snd_pcm_uframes_t usb6fire_pcm_pointer(
 {
 	struct pcm_substream *sub = usb6fire_pcm_get_substream(alsa_sub);
 	struct pcm_runtime *rt = snd_pcm_substream_chip(alsa_sub);
-	unsigned long flags;
 	snd_pcm_uframes_t ret;
 
 	if (rt->panic || !sub)
 		return SNDRV_PCM_POS_XRUN;
 
-	spin_lock_irqsave(&sub->lock, flags);
-	ret = sub->dma_off;
-	spin_unlock_irqrestore(&sub->lock, flags);
-	return ret;
+	{
+		guard(spinlock_irqsave)(&sub->lock);
+		ret = sub->dma_off;
+		return ret;
+	}
 }
 
 static const struct snd_pcm_ops pcm_ops = {
