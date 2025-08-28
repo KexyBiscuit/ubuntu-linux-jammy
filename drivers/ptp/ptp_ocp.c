@@ -1387,8 +1387,7 @@ static void
 ptp_ocp_detach(struct ptp_ocp *bp)
 {
 	ptp_ocp_detach_sysfs(bp);
-	if (timer_pending(&bp->watchdog))
-		del_timer_sync(&bp->watchdog);
+	del_timer_sync(&bp->watchdog);
 	if (bp->ts0)
 		ptp_ocp_unregister_ext(bp->ts0);
 	if (bp->ts1)
