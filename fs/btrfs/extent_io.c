@@ -4666,7 +4666,7 @@ static int submit_eb_subpage(struct page *page,
 		if (!((1 << bit_start) & subpage->dirty_bitmap)) {
 			spin_unlock_irqrestore(&subpage->lock, flags);
 			spin_unlock(&page->mapping->private_lock);
-			bit_start++;
+			bit_start += sectors_per_node;
 			continue;
 		}
 
