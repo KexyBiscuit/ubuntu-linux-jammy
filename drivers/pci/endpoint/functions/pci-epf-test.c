@@ -190,8 +190,10 @@ static void pci_epf_test_clean_dma_chan(struct pci_epf_test *epf_test)
 	if (!epf_test->dma_supported)
 		return;
 
-	dma_release_channel(epf_test->dma_chan);
-	epf_test->dma_chan = NULL;
+	if (epf_test->dma_chan) {
+		dma_release_channel(epf_test->dma_chan);
+		epf_test->dma_chan = NULL;
+	}
 }
 
 static void pci_epf_test_print_rate(const char *ops, u64 size,
