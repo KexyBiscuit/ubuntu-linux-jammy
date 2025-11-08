@@ -139,13 +139,15 @@ struct gs_device_bt_const {
 #define GS_CAN_FLAG_OVERFLOW 1
 
 struct gs_host_frame {
-	u32 echo_id;
-	__le32 can_id;
+	struct_group(header,
+		u32 echo_id;
+		__le32 can_id;
 
-	u8 can_dlc;
-	u8 channel;
-	u8 flags;
-	u8 reserved;
+		u8 can_dlc;
+		u8 channel;
+		u8 flags;
+		u8 reserved;
+	);
 
 	u8 data[8];
 } __packed;
@@ -301,6 +303,7 @@ static void gs_usb_receive_bulk_callback(struct urb *urb)
 	int rc;
 	struct net_device_stats *stats;
 	struct gs_host_frame *hf = urb->transfer_buffer;
+	unsigned int minimum_length;
 	struct gs_tx_context *txc;
 	struct can_frame *cf;
 	struct sk_buff *skb;
@@ -316,6 +319,15 @@ static void gs_usb_receive_bulk_callback(struct urb *urb)
 	default:
 		/* do not resubmit aborted urbs. eg: when device goes down */
 		return;
+	}
+
+	minimum_length = sizeof(hf->header);
+	if (urb->actual_length < minimum_length) {
+		dev_err_ratelimited(&usbcan->udev->dev,
+				    "short read (actual_length=%u, minimum_length=%u)\n",
+				    urb->actual_length, minimum_length);
+
+		goto resubmit_urb;
 	}
 
 	/* device reports out of range channel id */
