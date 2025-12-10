@@ -22,6 +22,7 @@
 #include <linux/regulator/consumer.h>
 
 static LIST_HEAD(mfd_of_node_list);
+static DEFINE_MUTEX(mfd_of_node_mutex);
 
 struct mfd_of_node_entry {
 	struct list_head list;
@@ -115,9 +116,13 @@ static int mfd_match_of_node_to_dev(struct platform_device *pdev,
 	u64 of_node_addr;
 
 	/* Skip if OF node has previously been allocated to a device */
+	mutex_lock(&mfd_of_node_mutex);
 	list_for_each_entry(of_entry, &mfd_of_node_list, list)
-		if (of_entry->np == np)
+		if (of_entry->np == np) {
+			mutex_unlock(&mfd_of_node_mutex);
 			return -EAGAIN;
+		}
+	mutex_unlock(&mfd_of_node_mutex);
 
 	if (!cell->use_of_reg)
 		/* No of_reg defined - allocate first free compatible match */
@@ -142,7 +147,9 @@ allocate_of_node:
 
 	of_entry->dev = &pdev->dev;
 	of_entry->np = np;
+	mutex_lock(&mfd_of_node_mutex);
 	list_add_tail(&of_entry->list, &mfd_of_node_list);
+	mutex_unlock(&mfd_of_node_mutex);
 
 	pdev->dev.of_node = np;
 	pdev->dev.fwnode = &np->fwnode;
@@ -299,11 +306,13 @@ fail_res_conflict:
 	if (cell->swnode)
 		device_remove_software_node(&pdev->dev);
 fail_of_entry:
+	mutex_lock(&mfd_of_node_mutex);
 	list_for_each_entry_safe(of_entry, tmp, &mfd_of_node_list, list)
 		if (of_entry->dev == &pdev->dev) {
 			list_del(&of_entry->list);
 			kfree(of_entry);
 		}
+	mutex_unlock(&mfd_of_node_mutex);
 fail_alias:
 	regulator_bulk_unregister_supply_alias(&pdev->dev,
 					       cell->parent_supplies,
