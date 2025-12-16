@@ -289,6 +289,8 @@ static struct cs35l41_hda_hw_config *cs35l41_hda_read_acpi(struct cs35l41_hda *c
 
 	physdev = get_device(acpi_get_first_physical_node(adev));
 	acpi_dev_put(adev);
+	if (!physdev)
+		return ERR_PTR(-ENODEV);
 
 	property = "cirrus,dev-index";
 	ret = device_property_count_u32(physdev, property);
