@@ -1904,12 +1904,19 @@ static int f2fs_setflags_common(struct inode *inode, u32 iflags, u32 mask)
 			if (!f2fs_disable_compressed_file(inode))
 				return -EINVAL;
 		} else {
-			if (!f2fs_may_compress(inode))
+			down_write(&fi->i_sem);
+			if (!f2fs_may_compress(inode) ||
+					atomic_read(&fi->writeback)) {
+				up_write(&fi->i_sem);
 				return -EINVAL;
-			if (S_ISREG(inode->i_mode) && inode->i_size)
+			}
+			if (S_ISREG(inode->i_mode) && inode->i_size) {
+				up_write(&fi->i_sem);
 				return -EINVAL;
+			}
 
 			set_compress_context(inode);
+			up_write(&fi->i_sem);
 		}
 	}
 
