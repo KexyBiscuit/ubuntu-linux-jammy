@@ -157,6 +157,10 @@ static inline int ima_measure_critical_data(const char *event_label,
 
 #endif /* CONFIG_IMA */
 
+#ifdef CONFIG_HAVE_IMA_KEXEC
+int ima_validate_range(phys_addr_t phys, size_t size);
+#endif
+
 #ifndef CONFIG_IMA_KEXEC
 struct kimage;
 
