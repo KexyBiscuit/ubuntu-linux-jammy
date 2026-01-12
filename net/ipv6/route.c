@@ -148,8 +148,9 @@ void rt6_uncached_list_add(struct rt6_info *rt)
 
 void rt6_uncached_list_del(struct rt6_info *rt)
 {
-	if (!list_empty(&rt->rt6i_uncached)) {
-		struct uncached_list *ul = rt->rt6i_uncached_list;
+	struct uncached_list *ul = rt->rt6i_uncached_list;
+
+	if (ul) {
 		struct net *net = dev_net(rt->dst.dev);
 
 		spin_lock_bh(&ul->lock);
