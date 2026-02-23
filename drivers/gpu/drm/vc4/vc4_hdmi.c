@@ -1599,8 +1599,14 @@ static int vc4_hdmi_hotplug_init(struct vc4_hdmi *vc4_hdmi)
 	int ret;
 
 	if (vc4_hdmi->variant->external_irq_controller) {
-		unsigned int hpd_con = platform_get_irq_byname(pdev, "hpd-connected");
-		unsigned int hpd_rm = platform_get_irq_byname(pdev, "hpd-removed");
+		int hpd_con = platform_get_irq_byname(pdev, "hpd-connected");
+		int hpd_rm = platform_get_irq_byname(pdev, "hpd-removed");
+
+		if (hpd_con < 0)
+			return hpd_con;
+
+		if (hpd_rm < 0)
+			return hpd_rm;
 
 		ret = request_threaded_irq(hpd_con,
 					   NULL,
