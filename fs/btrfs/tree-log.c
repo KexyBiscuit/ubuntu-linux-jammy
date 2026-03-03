@@ -5063,6 +5063,11 @@ struct btrfs_ino_list {
 	struct list_head list;
 };
 
+static int log_new_dir_dentries(struct btrfs_trans_handle *trans,
+				struct btrfs_root *root,
+				struct btrfs_inode *start_inode,
+				struct btrfs_log_ctx *ctx);
+
 static int log_conflicting_inodes(struct btrfs_trans_handle *trans,
 				  struct btrfs_root *root,
 				  struct btrfs_path *path,
@@ -5071,6 +5076,7 @@ static int log_conflicting_inodes(struct btrfs_trans_handle *trans,
 {
 	struct btrfs_ino_list *ino_elem;
 	LIST_HEAD(inode_list);
+	const bool orig_log_new_dentries = ctx->log_new_dentries;
 	int ret = 0;
 
 	ino_elem = kmalloc(sizeof(*ino_elem), GFP_NOFS);
@@ -5109,10 +5115,14 @@ static int log_conflicting_inodes(struct btrfs_trans_handle *trans,
 				if (IS_ERR(inode)) {
 					ret = PTR_ERR(inode);
 				} else {
+					ctx->log_new_dentries = false;
 					ret = btrfs_log_inode(trans, root,
-						      BTRFS_I(inode),
-						      LOG_OTHER_INODE_ALL,
-						      ctx);
+							      BTRFS_I(inode),
+							      LOG_OTHER_INODE_ALL,
+							      ctx);
+					if (!ret && ctx->log_new_dentries)
+						ret = log_new_dir_dentries(trans, root,
+								      BTRFS_I(inode), ctx);
 					btrfs_add_delayed_iput(inode);
 				}
 			}
@@ -5231,6 +5241,7 @@ static int log_conflicting_inodes(struct btrfs_trans_handle *trans,
 		btrfs_add_delayed_iput(inode);
 	}
 
+	ctx->log_new_dentries = orig_log_new_dentries;
 	return ret;
 }
 
