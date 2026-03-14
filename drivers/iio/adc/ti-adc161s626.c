@@ -14,7 +14,9 @@
 #include <linux/mod_devicetable.h>
 #include <linux/init.h>
 #include <linux/err.h>
+#include <linux/slab.h>
 #include <linux/spi/spi.h>
+#include <asm/unaligned.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/trigger.h>
 #include <linux/iio/buffer.h>
@@ -70,6 +72,7 @@ struct ti_adc_data {
 
 	u8 read_size;
 	u8 shift;
+	u8 *buf;
 };
 
 static int ti_adc_read_measurement(struct ti_adc_data *data,
@@ -78,26 +81,20 @@ static int ti_adc_read_measurement(struct ti_adc_data *data,
 	int ret;
 
 	switch (data->read_size) {
-	case 2: {
-		__be16 buf;
-
-		ret = spi_read(data->spi, (void *) &buf, 2);
+	case 2:
+		ret = spi_read(data->spi, data->buf, 2);
 		if (ret)
 			return ret;
 
-		*val = be16_to_cpu(buf);
+		*val = get_unaligned_be16(data->buf);
 		break;
-	}
-	case 3: {
-		__be32 buf;
-
-		ret = spi_read(data->spi, (void *) &buf, 3);
+	case 3:
+		ret = spi_read(data->spi, data->buf, 3);
 		if (ret)
 			return ret;
 
-		*val = be32_to_cpu(buf) >> 8;
+		*val = get_unaligned_be24(data->buf);
 		break;
-	}
 	default:
 		return -EINVAL;
 	}
@@ -193,6 +190,9 @@ static int ti_adc_probe(struct spi_device *spi)
 
 	data = iio_priv(indio_dev);
 	data->spi = spi;
+	data->buf = devm_kmalloc(&spi->dev, 3, GFP_KERNEL);
+	if (!data->buf)
+		return -ENOMEM;
 
 	switch (spi_get_device_id(spi)->driver_data) {
 	case TI_ADC141S626:
