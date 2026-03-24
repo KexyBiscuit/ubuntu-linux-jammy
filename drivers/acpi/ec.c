@@ -1615,8 +1615,10 @@ static int acpi_ec_setup(struct acpi_ec *ec, struct acpi_device *device, bool ca
 	int ret;
 
 	ret = ec_install_handlers(ec, device, call_reg);
-	if (ret)
+	if (ret) {
+		ec_remove_handlers(ec);
 		return ret;
+	}
 
 	/* First EC capable of handling transactions */
 	if (!first_ec)
