@@ -3012,7 +3012,7 @@ int neigh_xmit(int index, struct net_device *dev,
 
 		tbl = neigh_tables[index];
 		if (!tbl)
-			goto out;
+			goto out_kfree_skb;
 		rcu_read_lock_bh();
 		if (index == NEIGH_ARP_TABLE) {
 			u32 key = *((u32 *)addr);
