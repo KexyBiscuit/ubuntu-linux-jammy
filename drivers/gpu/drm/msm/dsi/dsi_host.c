@@ -1893,6 +1893,7 @@ int msm_dsi_host_init(struct msm_dsi *msm_dsi)
 
 	/* fixup base address by io offset */
 	msm_host->ctrl_base += msm_host->cfg_hnd->cfg->io_offset;
+	msm_host->ctrl_size -= msm_host->cfg_hnd->cfg->io_offset;
 
 	ret = dsi_regulator_init(msm_host);
 	if (ret) {
