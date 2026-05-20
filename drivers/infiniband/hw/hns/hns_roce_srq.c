@@ -121,7 +121,7 @@ static int alloc_srqc(struct hns_roce_dev *hr_dev, struct hns_roce_srq *srq)
 
 	ret = hns_roce_hw_create_srq(hr_dev, mailbox, srq->srqn);
 	if (ret) {
-		ibdev_err(ibdev, "failed to config SRQC, ret = %d.\n", ret);
+		ibdev_err_ratelimited(ibdev, "failed to config SRQC, ret = %d.\n", ret);
 		goto err_mbox;
 	}
 
