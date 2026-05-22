@@ -1192,15 +1192,19 @@ static ssize_t ims_pcu_reset_device(struct device *dev,
 
 	dev_info(pcu->dev, "Attempting to reset device\n");
 
-	error = ims_pcu_execute_command(pcu, PCU_RESET, &reset_byte, 1);
-	if (error) {
-		dev_info(pcu->dev,
-			 "Failed to reset device, error: %d\n",
-			 error);
-		return error;
-	}
+	{
+		guard(mutex)(&pcu->cmd_mutex);
 
-	return count;
+		error = ims_pcu_execute_command(pcu, PCU_RESET, &reset_byte, 1);
+		if (error) {
+			dev_info(pcu->dev,
+				 "Failed to reset device, error: %d\n",
+				 error);
+			return error;
+		}
+
+		return count;
+	}
 }
 
 static DEVICE_ATTR(reset_device, S_IWUSR, NULL, ims_pcu_reset_device);
