@@ -420,12 +420,12 @@ static void recover_worker(struct kthread_work *work)
 	}
 
 	if (msm_gpu_active(gpu)) {
-		/* retire completed submits, plus the one that hung: */
-		retire_submits(gpu);
-
 		pm_runtime_get_sync(&gpu->pdev->dev);
 		gpu->funcs->recover(gpu);
 		pm_runtime_put_sync(&gpu->pdev->dev);
+
+		/* retire completed submits, plus the one that hung: */
+		retire_submits(gpu);
 
 		/*
 		 * Replay all remaining submits starting with highest priority
