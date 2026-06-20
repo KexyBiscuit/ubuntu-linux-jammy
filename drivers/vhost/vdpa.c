@@ -33,6 +33,11 @@ enum {
 
 #define VHOST_VDPA_DEV_MAX (1U << MINORBITS)
 
+static int max_iotlb_entries = 2048;
+module_param(max_iotlb_entries, int, 0444);
+MODULE_PARM_DESC(max_iotlb_entries,
+		 "Maximum number of iotlb entries. (default: 2048)");
+
 struct vhost_vdpa {
 	struct vhost_dev vdev;
 	struct iommu_domain *domain;
@@ -984,6 +989,10 @@ static int vhost_vdpa_open(struct inode *inode, struct file *filep)
 	opened = atomic_cmpxchg(&v->opened, 0, 1);
 	if (opened)
 		return -EBUSY;
+	if (max_iotlb_entries <= 0) {
+		r = -EINVAL;
+		goto err;
+	}
 
 	nvqs = v->nvqs;
 	r = vhost_vdpa_reset(v);
@@ -1005,7 +1014,7 @@ static int vhost_vdpa_open(struct inode *inode, struct file *filep)
 	vhost_dev_init(dev, vqs, nvqs, 0, 0, 0, false,
 		       vhost_vdpa_process_iotlb_msg);
 
-	dev->iotlb = vhost_iotlb_alloc(0, 0);
+	dev->iotlb = vhost_iotlb_alloc(max_iotlb_entries, 0);
 	if (!dev->iotlb) {
 		r = -ENOMEM;
 		goto err_init_iotlb;
