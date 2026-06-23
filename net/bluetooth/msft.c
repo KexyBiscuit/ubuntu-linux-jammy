@@ -345,7 +345,7 @@ static void msft_le_monitor_advertisement_cb(struct hci_dev *hdev,
 	monitor->state = ADV_MONITOR_STATE_OFFLOADED;
 
 unlock:
-	if (status && monitor)
+	if (status && monitor && msft->reregistering)
 		hci_free_adv_monitor(hdev, monitor);
 
 	/* If in restart/reregister sequence, keep registering. */
