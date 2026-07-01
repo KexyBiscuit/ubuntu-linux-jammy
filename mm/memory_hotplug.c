@@ -1188,6 +1188,10 @@ static pg_data_t __ref *hotadd_new_pgdat(int nid)
 
 		pgdat->per_cpu_nodestats =
 			alloc_percpu(struct per_cpu_nodestat);
+		if (!pgdat->per_cpu_nodestats) {
+			arch_free_nodedata(pgdat);
+			return NULL;
+		}
 		arch_refresh_nodedata(nid, pgdat);
 	} else {
 		int cpu, i;
