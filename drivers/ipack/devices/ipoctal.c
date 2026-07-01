@@ -11,6 +11,7 @@
 #include <linux/module.h>
 #include <linux/interrupt.h>
 #include <linux/kref.h>
+#include <linux/rwsem.h>
 #include <linux/sched.h>
 #include <linux/tty.h>
 #include <linux/serial.h>
@@ -54,6 +55,7 @@ struct ipoctal {
 	u8 __iomem			*int_space;
 	struct kref			kref;
 	struct module			*carrier_owner;
+	struct rw_semaphore		remove_sem;
 	bool				removed;
 };
 
@@ -81,17 +83,19 @@ static int ipoctal_port_activate(struct tty_port *port, struct tty_struct *tty)
 	channel = dev_get_drvdata(tty->dev);
 	ipoctal = chan_to_ipoctal(channel, tty->index);
 
+	{
+		guard(rwsem_read)(&ipoctal->remove_sem);
+		if (ipoctal->removed)
+			return -ENODEV;
 
-	if (ipoctal->removed)
-		return -ENODEV;
-
-	/*
-	 * Enable RX. TX will be enabled when
-	 * there is something to send
-	 */
-	iowrite8(CR_ENABLE_RX, &channel->regs->w.cr);
-	channel->rx_enable = 1;
-	return 0;
+		/*
+		 * Enable RX. TX will be enabled when
+		 * there is something to send
+		 */
+		iowrite8(CR_ENABLE_RX, &channel->regs->w.cr);
+		channel->rx_enable = 1;
+		return 0;
+	}
 }
 
 static int ipoctal_install(struct tty_driver *driver, struct tty_struct *tty)
@@ -475,7 +479,7 @@ static int ipoctal_write_tty(struct tty_struct *tty, const u8 *buf, int count)
 	struct ipoctal *ipoctal = chan_to_ipoctal(channel, tty->index);
 	size_t char_copied;
 
-
+	guard(rwsem_read)(&ipoctal->remove_sem);
 	if (ipoctal->removed || !channel->tty_port.xmit_buf)
 		return 0;
 
@@ -521,7 +525,7 @@ static void ipoctal_set_termios(struct tty_struct *tty,
 	struct ipoctal *ipoctal = chan_to_ipoctal(channel, tty->index);
 	speed_t baud;
 
-
+	guard(rwsem_read)(&ipoctal->remove_sem);
 	if (ipoctal->removed)
 		return;
 
@@ -659,21 +663,23 @@ static void ipoctal_hangup(struct tty_struct *tty)
 		return;
 
 	ipoctal = chan_to_ipoctal(channel, tty->index);
+	{
+		guard(rwsem_read)(&ipoctal->remove_sem);
+		if (ipoctal->removed)
+			return;
 
-	if (ipoctal->removed)
-		return;
+		spin_lock_irqsave(&channel->lock, flags);
+		channel->nb_bytes = 0;
+		channel->pointer_read = 0;
+		channel->pointer_write = 0;
+		spin_unlock_irqrestore(&channel->lock, flags);
 
-	spin_lock_irqsave(&channel->lock, flags);
-	channel->nb_bytes = 0;
-	channel->pointer_read = 0;
-	channel->pointer_write = 0;
-	spin_unlock_irqrestore(&channel->lock, flags);
+		tty_port_hangup(&channel->tty_port);
 
-	tty_port_hangup(&channel->tty_port);
-
-	ipoctal_reset_channel(channel);
-	tty_port_set_initialized(&channel->tty_port, 0);
-	wake_up_interruptible(&channel->tty_port.open_wait);
+		ipoctal_reset_channel(channel);
+		tty_port_set_initialized(&channel->tty_port, 0);
+		wake_up_interruptible(&channel->tty_port.open_wait);
+	}
 }
 
 static void ipoctal_shutdown(struct tty_struct *tty)
@@ -685,12 +691,14 @@ static void ipoctal_shutdown(struct tty_struct *tty)
 		return;
 
 	ipoctal = chan_to_ipoctal(channel, tty->index);
+	{
+		guard(rwsem_read)(&ipoctal->remove_sem);
+		if (ipoctal->removed)
+			return;
 
-	if (ipoctal->removed)
-		return;
-
-	ipoctal_reset_channel(channel);
-	tty_port_set_initialized(&channel->tty_port, 0);
+		ipoctal_reset_channel(channel);
+		tty_port_set_initialized(&channel->tty_port, 0);
+	}
 }
 
 static void ipoctal_cleanup(struct tty_struct *tty)
@@ -735,6 +743,7 @@ static int ipoctal_probe(struct ipack_device *dev)
 		return -ENOMEM;
 
 	kref_init(&ipoctal->kref);
+	init_rwsem(&ipoctal->remove_sem);
 
 	ipoctal->dev = dev;
 	ipoctal->carrier_owner = dev->bus->owner;
@@ -754,7 +763,9 @@ static void __ipoctal_remove(struct ipoctal *ipoctal)
 {
 	int i;
 
+	down_write(&ipoctal->remove_sem);
 	ipoctal->removed = true;
+	up_write(&ipoctal->remove_sem);
 
 	ipoctal->dev->bus->ops->free_irq(ipoctal->dev);
 
