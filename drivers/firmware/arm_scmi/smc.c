@@ -99,6 +99,11 @@ static int smc_chan_setup(struct scmi_chan_info *cinfo, struct device *dev,
 	if (ret < 0)
 		return ret;
 
+	scmi_info->func_id = func_id;
+	scmi_info->cinfo = cinfo;
+	mutex_init(&scmi_info->shmem_lock);
+	cinfo->transport_info = scmi_info;
+
 	/*
 	 * If there is an interrupt named "a2p", then the service and
 	 * completion of a message is signaled by an interrupt rather than by
@@ -106,21 +111,18 @@ static int smc_chan_setup(struct scmi_chan_info *cinfo, struct device *dev,
 	 */
 	irq = of_irq_get_byname(cdev->of_node, "a2p");
 	if (irq > 0) {
+		init_completion(&scmi_info->tx_complete);
 		ret = devm_request_irq(dev, irq, smc_msg_done_isr,
 				       IRQF_NO_SUSPEND,
 				       dev_name(dev), scmi_info);
 		if (ret) {
 			dev_err(dev, "failed to setup SCMI smc irq\n");
+			cinfo->transport_info = NULL;
+			scmi_info->cinfo = NULL;
 			return ret;
 		}
-		init_completion(&scmi_info->tx_complete);
 		scmi_info->irq = irq;
 	}
-
-	scmi_info->func_id = func_id;
-	scmi_info->cinfo = cinfo;
-	mutex_init(&scmi_info->shmem_lock);
-	cinfo->transport_info = scmi_info;
 
 	return 0;
 }
