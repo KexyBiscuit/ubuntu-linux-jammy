@@ -340,6 +340,17 @@ static int nullb_apply_submit_queues(struct nullb_device *dev,
 	}
 
 	/*
+	 * A shared tag_set is mapped via the module-wide queue count, so a
+	 * per-device resize is meaningless. On shrink it would also leave
+	 * mq_map[] pointing at NULLed hctx slots, causing a NULL deref in
+	 * blk_mq_map_swqueue(). Reject it.
+	 */
+	if (shared_tags) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	/*
 	 * Make sure that null_init_hctx() does not access nullb->queues[] past
 	 * the end of that array.
 	 */
