@@ -313,14 +313,17 @@ nullb_device_##NAME##_store(struct config_item *item, const char *page,	\
 	ret = nullb_device_##TYPE##_attr_store(&new_value, page, count);\
 	if (ret < 0)							\
 		return ret;						\
-	if (apply_fn)							\
-		ret = apply_fn(dev, new_value);				\
-	else if (test_bit(NULLB_DEV_FL_CONFIGURED, &dev->flags)) 	\
-		ret = -EBUSY;						\
-	if (ret < 0)							\
-		return ret;						\
-	dev->NAME = new_value;						\
-	return count;							\
+	{								\
+		guard(mutex)(&lock);					\
+		if (apply_fn)						\
+			ret = apply_fn(dev, new_value);			\
+		else if (test_bit(NULLB_DEV_FL_CONFIGURED, &dev->flags)) \
+			ret = -EBUSY;					\
+		if (ret < 0)						\
+			return ret;					\
+		dev->NAME = new_value;					\
+		return count;						\
+	}								\
 }									\
 CONFIGFS_ATTR(nullb_device_, NAME);
 
@@ -331,7 +334,6 @@ static int nullb_apply_submit_queues(struct nullb_device *dev,
 	struct blk_mq_tag_set *set;
 	int ret;
 
-	mutex_lock(&lock);
 	nullb = dev->nullb;
 
 	if (!nullb) {
@@ -362,7 +364,6 @@ static int nullb_apply_submit_queues(struct nullb_device *dev,
 	blk_mq_update_nr_hw_queues(set, submit_queues);
 	ret = set->nr_hw_queues == submit_queues ? 0 : -ENOMEM;
 out:
-	mutex_unlock(&lock);
 	return ret;
 }
 
