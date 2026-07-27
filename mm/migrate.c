@@ -1482,7 +1482,7 @@ retry:
 			 */
 			is_thp = PageTransHuge(page) && !PageHuge(page);
 			nr_subpages = thp_nr_pages(page);
-			cond_resched();
+			cond_resched_tasks_rcu_qs();
 
 			if (PageHuge(page))
 				rc = unmap_and_move_huge_page(get_new_page,
