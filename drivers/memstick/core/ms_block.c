@@ -2241,6 +2241,8 @@ static void msb_remove(struct memstick_dev *card)
 	msb_data_clear(msb);
 	mutex_unlock(&msb_disk_lock);
 
+	destroy_workqueue(msb->io_queue);
+
 	msb_disk_release(msb->disk);
 	memstick_set_drvdata(card, NULL);
 }
