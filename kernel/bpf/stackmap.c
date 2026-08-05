@@ -7,6 +7,7 @@
 #include <linux/kernel.h>
 #include <linux/stacktrace.h>
 #include <linux/perf_event.h>
+#include <linux/atomic.h>
 #include <linux/irq_work.h>
 #include <linux/btf_ids.h>
 #include <linux/buildid.h>
@@ -35,6 +36,7 @@ struct bpf_stack_map {
 struct stack_map_irq_work {
 	struct irq_work irq_work;
 	struct mm_struct *mm;
+	atomic_t active;
 };
 
 static void do_up_read(struct irq_work *entry)
@@ -46,6 +48,8 @@ static void do_up_read(struct irq_work *entry)
 
 	work = container_of(entry, struct stack_map_irq_work, irq_work);
 	mmap_read_unlock_non_owner(work->mm);
+	work->mm = NULL;
+	atomic_set_release(&work->active, 0);
 }
 
 static DEFINE_PER_CPU(struct stack_map_irq_work, up_read_work);
@@ -152,23 +156,24 @@ static void stack_map_get_build_id_offset(struct bpf_stack_build_id *id_offs,
 {
 	int i;
 	struct vm_area_struct *vma;
-	bool irq_work_busy = false;
 	struct stack_map_irq_work *work = NULL;
 
+	if (!user || !current || !current->mm)
+		goto fallback;
+
 	if (irqs_disabled()) {
-		if (!IS_ENABLED(CONFIG_PREEMPT_RT)) {
-			work = this_cpu_ptr(&up_read_work);
-			if (irq_work_is_busy(&work->irq_work)) {
-				/* cannot queue more up_read, fallback */
-				irq_work_busy = true;
-			}
-		} else {
+		if (IS_ENABLED(CONFIG_PREEMPT_RT)) {
 			/*
 			 * PREEMPT_RT does not allow to trylock mmap sem in
 			 * interrupt disabled context. Force the fallback code.
 			 */
-			irq_work_busy = true;
+			goto fallback;
 		}
+
+		work = this_cpu_ptr(&up_read_work);
+		if (irq_work_is_busy(&work->irq_work) ||
+		    atomic_cmpxchg_acquire(&work->active, 0, 1))
+			goto fallback;
 	}
 
 	/*
@@ -181,15 +186,10 @@ static void stack_map_get_build_id_offset(struct bpf_stack_build_id *id_offs,
 	 * Same fallback is used for kernel stack (!user) on a stackmap
 	 * with build_id.
 	 */
-	if (!user || !current || !current->mm || irq_work_busy ||
-	    !mmap_read_trylock(current->mm)) {
-		/* cannot access current->mm, fall back to ips */
-		for (i = 0; i < trace_nr; i++) {
-			id_offs[i].status = BPF_STACK_BUILD_ID_IP;
-			id_offs[i].ip = ips[i];
-			memset(id_offs[i].build_id, 0, BUILD_ID_SIZE_MAX);
-		}
-		return;
+	if (!mmap_read_trylock(current->mm)) {
+		if (work)
+			atomic_set_release(&work->active, 0);
+		goto fallback;
 	}
 
 	for (i = 0; i < trace_nr; i++) {
@@ -217,6 +217,15 @@ static void stack_map_get_build_id_offset(struct bpf_stack_build_id *id_offs,
 		 */
 		rwsem_release(&current->mm->mmap_lock.dep_map, _RET_IP_);
 		irq_work_queue(&work->irq_work);
+	}
+	return;
+
+fallback:
+	/* cannot access current->mm, fall back to ips */
+	for (i = 0; i < trace_nr; i++) {
+		id_offs[i].status = BPF_STACK_BUILD_ID_IP;
+		id_offs[i].ip = ips[i];
+		memset(id_offs[i].build_id, 0, BUILD_ID_SIZE_MAX);
 	}
 }
 
