@@ -3172,14 +3172,18 @@ static int mtip_block_ioctl(struct block_device *dev,
 	if (!dd)
 		return -ENOTTY;
 
-	if (unlikely(test_bit(MTIP_DDF_REMOVE_PENDING_BIT, &dd->dd_flag)))
-		return -ENOTTY;
+	{
+		guard(mutex)(&dd->ioctl_mutex);
 
-	switch (cmd) {
-	case BLKFLSBUF:
-		return -ENOTTY;
-	default:
-		return mtip_hw_ioctl(dd, cmd, arg);
+		if (unlikely(test_bit(MTIP_DDF_REMOVE_PENDING_BIT, &dd->dd_flag)))
+			return -ENOTTY;
+
+		switch (cmd) {
+		case BLKFLSBUF:
+			return -ENOTTY;
+		default:
+			return mtip_hw_ioctl(dd, cmd, arg);
+		}
 	}
 }
 
@@ -3210,53 +3214,57 @@ static int mtip_block_compat_ioctl(struct block_device *dev,
 	if (!dd)
 		return -ENOTTY;
 
-	if (unlikely(test_bit(MTIP_DDF_REMOVE_PENDING_BIT, &dd->dd_flag)))
-		return -ENOTTY;
+	{
+		guard(mutex)(&dd->ioctl_mutex);
 
-	switch (cmd) {
-	case BLKFLSBUF:
-		return -ENOTTY;
-	case HDIO_DRIVE_TASKFILE: {
-		struct mtip_compat_ide_task_request_s __user *compat_req_task;
-		ide_task_request_t req_task;
-		int compat_tasksize, outtotal, ret;
+		if (unlikely(test_bit(MTIP_DDF_REMOVE_PENDING_BIT, &dd->dd_flag)))
+			return -ENOTTY;
 
-		compat_tasksize =
-			sizeof(struct mtip_compat_ide_task_request_s);
+		switch (cmd) {
+		case BLKFLSBUF:
+			return -ENOTTY;
+		case HDIO_DRIVE_TASKFILE: {
+			struct mtip_compat_ide_task_request_s __user *compat_req_task;
+			ide_task_request_t req_task;
+			int compat_tasksize, outtotal, ret;
 
-		compat_req_task =
-			(struct mtip_compat_ide_task_request_s __user *) arg;
+			compat_tasksize =
+				sizeof(struct mtip_compat_ide_task_request_s);
 
-		if (copy_from_user(&req_task, (void __user *) arg,
-			compat_tasksize - (2 * sizeof(compat_long_t))))
-			return -EFAULT;
+			compat_req_task =
+				(struct mtip_compat_ide_task_request_s __user *) arg;
 
-		if (get_user(req_task.out_size, &compat_req_task->out_size))
-			return -EFAULT;
+			if (copy_from_user(&req_task, (void __user *) arg,
+				compat_tasksize - (2 * sizeof(compat_long_t))))
+				return -EFAULT;
 
-		if (get_user(req_task.in_size, &compat_req_task->in_size))
-			return -EFAULT;
+			if (get_user(req_task.out_size, &compat_req_task->out_size))
+				return -EFAULT;
 
-		outtotal = sizeof(struct mtip_compat_ide_task_request_s);
+			if (get_user(req_task.in_size, &compat_req_task->in_size))
+				return -EFAULT;
 
-		ret = exec_drive_taskfile(dd, (void __user *) arg,
-						&req_task, outtotal);
+			outtotal = sizeof(struct mtip_compat_ide_task_request_s);
 
-		if (copy_to_user((void __user *) arg, &req_task,
-				compat_tasksize -
-				(2 * sizeof(compat_long_t))))
-			return -EFAULT;
+			ret = exec_drive_taskfile(dd, (void __user *) arg,
+							&req_task, outtotal);
 
-		if (put_user(req_task.out_size, &compat_req_task->out_size))
-			return -EFAULT;
+			if (copy_to_user((void __user *) arg, &req_task,
+					compat_tasksize -
+					(2 * sizeof(compat_long_t))))
+				return -EFAULT;
 
-		if (put_user(req_task.in_size, &compat_req_task->in_size))
-			return -EFAULT;
+			if (put_user(req_task.out_size, &compat_req_task->out_size))
+				return -EFAULT;
 
-		return ret;
-	}
-	default:
-		return mtip_hw_ioctl(dd, cmd, arg);
+			if (put_user(req_task.in_size, &compat_req_task->in_size))
+				return -EFAULT;
+
+			return ret;
+		}
+		default:
+			return mtip_hw_ioctl(dd, cmd, arg);
+		}
 	}
 }
 #endif
@@ -3925,6 +3933,7 @@ static int mtip_pci_probe(struct pci_dev *pdev,
 	dd = kzalloc_node(sizeof(struct driver_data), GFP_KERNEL, my_node);
 	if (!dd)
 		return -ENOMEM;
+	mutex_init(&dd->ioctl_mutex);
 
 	/* Attach the private data to this PCI device.  */
 	pci_set_drvdata(pdev, dd);
@@ -4114,9 +4123,11 @@ static void mtip_pci_remove(struct pci_dev *pdev)
 
 	blk_mark_disk_dead(dd->disk);
 	set_bit(MTIP_DDF_REMOVE_PENDING_BIT, &dd->dd_flag);
+	mutex_lock(&dd->ioctl_mutex);
 
 	/* Clean up the block layer. */
 	mtip_block_remove(dd);
+	mutex_unlock(&dd->ioctl_mutex);
 
 	if (dd->isr_workq) {
 		flush_workqueue(dd->isr_workq);
