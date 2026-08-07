@@ -2121,6 +2121,11 @@ ssize_t tls_sw_splice_read(struct socket *sock,  loff_t *ppos,
 	if (timeo < 0)
 		return timeo;
 
+	/* If crypto failed the connection is broken */
+	err = ctx->async_wait.err;
+	if (err)
+		goto splice_read_end;
+
 	from_queue = !skb_queue_empty(&ctx->rx_list);
 	if (from_queue) {
 		skb = __skb_dequeue(&ctx->rx_list);
