@@ -42,8 +42,8 @@ struct seq_midisynth {
 	int device;
 	int subdevice;
 	struct snd_rawmidi_file input_rfile;
-	spinlock_t output_lock;		/* protects output_rfile publication */
 	snd_use_lock_t output_use_lock;	/* in-flight event_input users */
+	struct snd_rawmidi_substream __rcu *output_substream;
 	struct snd_rawmidi_file output_rfile;
 	int seq_client;
 	int seq_port;
@@ -127,21 +127,20 @@ static int event_process_midi(struct snd_seq_event *ev, int direct,
 	struct seq_midisynth *msynth = private_data;
 	unsigned char msg[10];	/* buffer for constructing midi messages */
 	struct snd_rawmidi_substream *substream;
-	unsigned long flags;
 	int err = 0;
 	int len;
 
 	if (snd_BUG_ON(!msynth))
 		return -EINVAL;
 
-	spin_lock_irqsave(&msynth->output_lock, flags);
-	substream = msynth->output_rfile.output;
+	rcu_read_lock();
+	substream = rcu_dereference(msynth->output_substream);
 	if (!substream) {
-		spin_unlock_irqrestore(&msynth->output_lock, flags);
+		rcu_read_unlock();
 		return -ENODEV;
 	}
 	snd_use_lock_use(&msynth->output_use_lock);
-	spin_unlock_irqrestore(&msynth->output_lock, flags);
+	rcu_read_unlock();
 
 	if (ev->type == SNDRV_SEQ_EVENT_SYSEX) {	/* special case, to save space */
 		if ((ev->flags & SNDRV_SEQ_EVENT_LENGTH_MASK) != SNDRV_SEQ_EVENT_LENGTH_VARIABLE) {
@@ -179,7 +178,6 @@ static int snd_seq_midisynth_new(struct seq_midisynth *msynth,
 	msynth->card = card;
 	msynth->device = device;
 	msynth->subdevice = subdevice;
-	spin_lock_init(&msynth->output_lock);
 	snd_use_lock_init(&msynth->output_use_lock);
 	return 0;
 }
@@ -236,7 +234,6 @@ static int midisynth_use(void *private_data, struct snd_seq_port_subscribe *info
 	struct seq_midisynth *msynth = private_data;
 	struct snd_rawmidi_file rfile = {};
 	struct snd_rawmidi_params params;
-	unsigned long flags;
 
 	/* open midi port */
 	err = snd_rawmidi_kernel_open(msynth->card, msynth->device,
@@ -257,9 +254,8 @@ static int midisynth_use(void *private_data, struct snd_seq_port_subscribe *info
 		return err;
 	}
 	snd_midi_event_reset_decode(msynth->parser);
-	spin_lock_irqsave(&msynth->output_lock, flags);
 	msynth->output_rfile = rfile;
-	spin_unlock_irqrestore(&msynth->output_lock, flags);
+	rcu_assign_pointer(msynth->output_substream, rfile.output);
 	return 0;
 }
 
@@ -267,18 +263,16 @@ static int midisynth_use(void *private_data, struct snd_seq_port_subscribe *info
 static int midisynth_unuse(void *private_data, struct snd_seq_port_subscribe *info)
 {
 	struct seq_midisynth *msynth = private_data;
-	struct snd_rawmidi_file rfile = {};
-	unsigned long flags;
+	struct snd_rawmidi_file rfile;
 
-	spin_lock_irqsave(&msynth->output_lock, flags);
+	rcu_assign_pointer(msynth->output_substream, NULL);
+	synchronize_rcu();
+	snd_use_lock_sync(&msynth->output_use_lock);
 	rfile = msynth->output_rfile;
 	msynth->output_rfile = (struct snd_rawmidi_file){};
-	spin_unlock_irqrestore(&msynth->output_lock, flags);
 
 	if (snd_BUG_ON(!rfile.output))
 		return -EINVAL;
-
-	snd_use_lock_sync(&msynth->output_use_lock);
 	snd_rawmidi_drain_output(rfile.output);
 	return snd_rawmidi_kernel_release(&rfile);
 }
