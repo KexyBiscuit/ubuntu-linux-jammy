@@ -1032,11 +1032,19 @@ static int sof_control_load_volume(struct snd_soc_component *scomp,
 		container_of(hdr, struct snd_soc_tplg_mixer_control, hdr);
 	struct sof_ipc_ctrl_data *cdata;
 	int tlv[TLV_ITEMS];
+	u32 min, max;
 	unsigned int i;
 	int ret;
 
 	/* validate topology data */
 	if (le32_to_cpu(mc->num_channels) > SND_SOC_TPLG_MAX_CHAN) {
+		ret = -EINVAL;
+		goto out;
+	}
+
+	min = le32_to_cpu(mc->min);
+	max = le32_to_cpu(mc->max);
+	if (min > max || max >= INT_MAX) {
 		ret = -EINVAL;
 		goto out;
 	}
@@ -1060,13 +1068,13 @@ static int sof_control_load_volume(struct snd_soc_component *scomp,
 	}
 
 	scontrol->comp_id = sdev->next_comp_id;
-	scontrol->min_volume_step = le32_to_cpu(mc->min);
-	scontrol->max_volume_step = le32_to_cpu(mc->max);
+	scontrol->min_volume_step = min;
+	scontrol->max_volume_step = max;
 	scontrol->num_channels = le32_to_cpu(mc->num_channels);
 	scontrol->control_data->index = kc->index;
 
 	/* set cmd for mixer control */
-	if (le32_to_cpu(mc->max) == 1) {
+	if (max == 1) {
 		scontrol->cmd = SOF_CTRL_CMD_SWITCH;
 		goto skip;
 	}
@@ -1081,7 +1089,7 @@ static int sof_control_load_volume(struct snd_soc_component *scomp,
 	}
 
 	/* set up volume table */
-	ret = set_up_volume_table(scontrol, tlv, le32_to_cpu(mc->max) + 1);
+	ret = set_up_volume_table(scontrol, tlv, max + 1);
 	if (ret < 0) {
 		dev_err(scomp->dev, "error: setting up volume table\n");
 		goto out_free;
@@ -1111,7 +1119,7 @@ skip:
 	return 0;
 
 out_free_table:
-	if (le32_to_cpu(mc->max) > 1)
+	if (max > 1)
 		kfree(scontrol->volume_table);
 out_free:
 	kfree(scontrol->control_data);
