@@ -5699,8 +5699,10 @@ static int hist_register_trigger(char *glob, struct event_trigger_ops *ops,
 		}
 	}
 
-	if (named_data)
+	if (named_data) {
+		remove_hist_vars(hist_data);
 		destroy_hist_data(hist_data);
+	}
 
 	ret++;
  out:
