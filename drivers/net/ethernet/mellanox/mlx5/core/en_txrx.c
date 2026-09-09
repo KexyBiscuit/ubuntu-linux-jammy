@@ -234,7 +234,9 @@ int mlx5e_napi_poll(struct napi_struct *napi, int budget)
 	}
 
 	if (unlikely(aff_change && busy_xsk)) {
-		mlx5e_trigger_irq(&c->icosq);
+		spin_lock_bh(&c->async_icosq_lock);
+		mlx5e_trigger_irq(&c->async_icosq);
+		spin_unlock_bh(&c->async_icosq_lock);
 		ch_stats->force_irq++;
 	}
 
