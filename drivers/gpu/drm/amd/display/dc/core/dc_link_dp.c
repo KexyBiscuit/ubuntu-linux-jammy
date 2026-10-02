@@ -1887,8 +1887,8 @@ bool perform_link_training_with_retries(
 		if (status == LINK_TRAINING_ABORT) {
 			enum dc_connection_type type = dc_connection_none;
 
-			dc_link_detect_sink(link, &type);
-			if (type == dc_connection_none)
+			if (dc_link_detect_sink(link, &type) &&
+			    type == dc_connection_none)
 				break;
 		} else if (do_fallback) {
 			uint32_t req_bw;
@@ -5105,4 +5105,3 @@ enum dp_link_encoding dp_get_link_encoding_format(const struct dc_link_settings 
 		return DP_8b_10b_ENCODING;
 	return DP_UNKNOWN_ENCODING;
 }
-
