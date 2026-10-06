@@ -568,7 +568,7 @@ static int serial_break(struct tty_struct *tty, int break_state)
 	if (tty_io_error(tty))
 		ret = -EIO;
 	else
-		port->serial->type->break_ctl(tty, break_state);
+		ret = port->serial->type->break_ctl(tty, break_state);
 	mutex_unlock(&tport->mutex);
 
 	return ret;
