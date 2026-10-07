@@ -216,9 +216,8 @@ static int aspeed_adc_probe(struct platform_device *pdev)
 
 	data->rst = devm_reset_control_get_exclusive(&pdev->dev, NULL);
 	if (IS_ERR(data->rst)) {
-		dev_err(&pdev->dev,
-			"invalid or missing reset controller device tree entry");
-		ret = PTR_ERR(data->rst);
+		ret = dev_err_probe(&pdev->dev, PTR_ERR(data->rst),
+				    "invalid or missing reset controller device tree entry");
 		goto reset_error;
 	}
 	ret = reset_control_deassert(data->rst);
