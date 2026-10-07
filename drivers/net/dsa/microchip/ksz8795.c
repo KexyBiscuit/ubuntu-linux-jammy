@@ -1617,7 +1617,7 @@ static int ksz8_switch_detect(struct ksz_device *dev)
 			u8 val;
 
 			id2 = 0x95;
-			ksz_read8(dev, REG_PORT_STATUS_0, &val);
+			ksz_read8(dev, REG_PORT_1_STATUS_0, &val);
 			if (val & PORT_FIBER_MODE)
 				id2 = 0x65;
 		} else if (id2 == CHIP_ID_94) {
