@@ -197,6 +197,8 @@ struct io_rings {
 enum io_uring_cmd_flags {
 	IO_URING_F_NONBLOCK		= 1,
 	IO_URING_F_COMPLETE_DEFER	= 2,
+	/* executed by io-wq */
+	IO_URING_F_IOWQ			= 4,
 };
 
 struct io_mapped_ubuf {
@@ -3230,6 +3232,29 @@ static void io_ring_submit_lock(struct io_ring_ctx *ctx, bool needs_lock)
 	 */
 	if (needs_lock)
 		mutex_lock(&ctx->uring_lock);
+}
+
+/*
+ * For a handler that is run by io-wq and parks the request on a list where
+ * cancellations find it, rather than completing it. Whoever tried to cancel
+ * the request before that found it running. It has flagged the work item,
+ * has searched the list in vain, and won't come back. To be called with
+ * the lock the search takes held: if the search came first, the flag is
+ * visible. For most lists that is ->uring_lock, timeouts use ->timeout_lock.
+ */
+static inline bool __io_wq_cancel_seen(struct io_kiocb *req,
+				       unsigned int issue_flags)
+{
+	return (issue_flags & IO_URING_F_IOWQ) &&
+	       (req->work.flags & IO_WQ_WORK_CANCEL);
+}
+
+static inline bool io_wq_cancel_seen(struct io_kiocb *req,
+				     unsigned int issue_flags)
+{
+	lockdep_assert_held(&req->ctx->uring_lock);
+
+	return __io_wq_cancel_seen(req, issue_flags);
 }
 
 static struct io_buffer *io_buffer_select(struct io_kiocb *req, size_t *len,
@@ -6512,6 +6537,13 @@ static int io_timeout(struct io_kiocb *req, unsigned int issue_flags)
 
 	spin_lock_irq(&ctx->timeout_lock);
 
+	/* the list is searched under ->timeout_lock, see io_wq_cancel_seen() */
+	if (__io_wq_cancel_seen(req, issue_flags)) {
+		spin_unlock_irq(&ctx->timeout_lock);
+		io_req_task_queue_fail(req, -ECANCELED);
+		return 0;
+	}
+
 	/*
 	 * sqe->off holds how many events that need to occur for this
 	 * timeout event to be satisfied. If it isn't set, then this is
@@ -7174,7 +7206,7 @@ static void io_wq_submit_work(struct io_wq_work *work)
 
 	if (!ret) {
 		do {
-			ret = io_issue_sqe(req, 0);
+			ret = io_issue_sqe(req, IO_URING_F_IOWQ);
 			/*
 			 * We can get EAGAIN for polled IO even though we're
 			 * forcing a sync submission from here, since we can't
