@@ -6174,6 +6174,14 @@ static int __io_poll_add(struct io_kiocb *req, unsigned int issue_flags)
 
 	ipt.pt._qproc = io_poll_queue_proc;
 
+	/*
+	 * A poll update arms the request again. Forget the entries of the
+	 * previous round like io_arm_poll_handler() does, a stale second entry
+	 * would be taken for a third wait queue.
+	 */
+	kfree(req->async_data);
+	req->async_data = NULL;
+
 	ret = __io_arm_poll_handler(req, &req->poll, &ipt, poll->events);
 	if (!ret && ipt.error)
 		req_set_fail(req);
