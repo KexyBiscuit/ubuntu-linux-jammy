@@ -691,8 +691,14 @@ loop:
 			io_worker_handle_work(worker);
 			goto loop;
 		}
-		/* timed out, exit unless we're the last worker */
-		if (last_timeout && acct->nr_workers > 1) {
+		/*
+		 * Last sleep timed out. Exit unless we're the last worker. Not as
+		 * long as a request of ours for another worker is pending, though.
+		 * It is accounted as a running worker, which others rely on, and
+		 * io_worker_exit() would cancel it.
+		 */
+		if (last_timeout && acct->nr_workers > 1 &&
+		    !test_bit(0, &worker->create_state)) {
 			acct->nr_workers--;
 			if (worker->flags & IO_WORKER_F_FREE) {
 				worker->flags &= ~IO_WORKER_F_FREE;
