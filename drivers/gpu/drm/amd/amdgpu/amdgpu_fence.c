@@ -461,6 +461,13 @@ int amdgpu_fence_driver_init_ring(struct amdgpu_ring *ring,
 				  atomic_t *sched_score)
 {
 	struct amdgpu_device *adev = ring->adev;
+	struct drm_sched_init_args args = {
+		.ops = &amdgpu_sched_ops,
+		.credit_limit = num_hw_submission,
+		.hang_limit = amdgpu_job_hang_limit,
+		.score = sched_score,
+		.name = ring->name,
+	};
 	long timeout;
 	int r;
 
@@ -504,9 +511,8 @@ int amdgpu_fence_driver_init_ring(struct amdgpu_ring *ring,
 		break;
 	}
 
-	r = drm_sched_init(&ring->sched, &amdgpu_sched_ops,
-			   num_hw_submission, amdgpu_job_hang_limit,
-			   timeout, NULL, sched_score, ring->name);
+	args.timeout = timeout;
+	r = drm_sched_init(&ring->sched, &args);
 	if (r) {
 		DRM_ERROR("Failed to create scheduler on ring %s.\n",
 			  ring->name);
