@@ -3065,6 +3065,9 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 	vma_get_file(vma);
 	file = vma->vm_file;
 	prfile = vma->vm_prfile;
+	ret = security_mmap_file(vma->vm_file, prot, flags);
+	if (ret)
+		goto out_fput;
 	ret = do_mmap(vma->vm_file, start, size,
 			prot, flags, pgoff, &populate, NULL);
 	if (!IS_ERR_VALUE(ret) && file && prfile) {
@@ -3080,6 +3083,7 @@ SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 	 * two fput()s instead of vma_fput(vma),
 	 * coz vma may not be available anymore.
 	 */
+out_fput:
 	fput(file);
 	if (prfile)
 		fput(prfile);
