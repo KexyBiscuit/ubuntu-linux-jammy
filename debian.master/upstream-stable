@@ -1,3 +1,4 @@
 # The following upstream stable releases have been ported:
 [upstream-stable]
-    linux-5.15.y = v5.15.223
+    linux-5.15.y = v5.15.224
+    linux-6.1.y = v6.1.191
