@@ -415,8 +415,9 @@ static void repack_image(char *bzimage, int bzimage_size,
 }
 
 static void fill_random(unsigned char *p, int n) {
-	srand(0);
 	int i;
+
+	srand(0);
 	for (i = 0; i < n; i++)
 		p[i] = rand();
 }
